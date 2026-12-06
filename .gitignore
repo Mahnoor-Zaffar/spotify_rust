@@ -1,0 +1,14 @@
+# Rust / cargo-leptos
+/target
+/dist
+
+# Secrets
+.env
+.env.*
+
+# Local services
+/minio-data
+
+# macOS / editor
+.DS_Store
+.idea/
