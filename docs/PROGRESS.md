@@ -22,5 +22,6 @@ Nothing scaffolded. Next action: M1.
 
 Newest first. One line per meaningful change, naming the files or decision touched.
 
+- 2026-12-06 — Added `README.md` and MIT `LICENSE`.
 - 2026-12-06 — Initialized git repo, added `.gitignore`, pushed `main` to `Mahnoor-Zaffar/spotify_rust`.
 - 2026-12-06 — Created the docs system: `AGENTS.md`, `docs/PROGRESS.md`, `docs/DECISIONS.md`. Seeded D-001…D-010 from planning.
