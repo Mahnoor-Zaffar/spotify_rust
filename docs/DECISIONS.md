@@ -28,11 +28,18 @@ Serve stored audio files with Range requests; `<audio>` seeks natively.
 Why: smallest correct solution; no transcode pipeline to babysit in v1.
 Rejected: HLS/ffmpeg from day one — revisit if multi-bitrate or DRM-like behavior is needed.
 
-## D-005 — Object storage: MinIO (S3 API)
-accepted · 2026-12-06
-Audio and artwork stored via S3 SDK against MinIO locally.
+## D-005 — Object storage: S3 API (local MinIO)
+superseded by D-012 · 2026-12-06
+Audio and artwork stored via S3 SDK against a local S3-compatible server.
 Why: same code path as any S3 in prod; no local-files-vs-cloud fork.
 Rejected: plain disk (couples storage to the host), localstack (heavier).
+Note: the S3-API rationale stands; D-012 replaces only the local server choice.
+
+## D-012 — Local object store: RustFS
+accepted · 2026-12-06
+Use `rustfs/rustfs` in docker-compose for local audio and artwork.
+Why: MinIO's public images (`minio/minio`, `quay.io/minio/minio`) no longer allow anonymous pulls; RustFS is S3-compatible, Apache-2.0, and built in Rust, so the `aws-sdk-s3` code path is unchanged.
+Rejected: third-party MinIO mirrors (supply-chain risk), LocalStack (heavy), Garage (manual cluster config).
 
 ## D-006 — One service layer behind REST and server functions
 accepted · 2026-12-06
@@ -63,3 +70,9 @@ accepted · 2026-12-06
 `AGENTS.md` holds the protocol and stack; `docs/PROGRESS.md` tracks status + dated log; this file records decisions.
 Why: markdown that an agent auto-loads needs no tooling and cannot rot; two files cover "what" and "why".
 Rejected: ADR-per-decision folder (heavy for one person), wiki/external notes (not in the repo).
+
+## D-011 — M1 ships as the workspace-root package
+accepted · 2026-12-06
+`Cargo.toml` is both the workspace root and the app package (axum server + Leptos lib); `[workspace]` is left empty so `crates/*` can be added at M2.
+Why: cargo-leptos is simplest when one package owns both the server and the WASM library; empty domain/db crates would be dead code.
+Rejected: separate `web/` + `crates/api` now — workspace friction and wiring before anything exists.

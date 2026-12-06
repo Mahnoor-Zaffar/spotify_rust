@@ -14,34 +14,41 @@ A Spotify-style music streaming app — backend and UI in Rust. Portfolio projec
 | API | axum + tokio + tower |
 | DB | Postgres + sqlx (compile-checked queries, migrations) |
 | Frontend | Leptos SSR + WASM, built with cargo-leptos |
-| Files | MinIO locally (S3 API) |
+| Files | RustFS locally (S3 API) |
 | Auth | argon2 + JWT (refresh in HttpOnly cookie) |
 | Audio | static files + HTTP Range; ffmpeg → HLS later |
 
 No Redis, Meilisearch, Stripe, or email until a milestone needs them (see D-009).
 
-## Layout (planned)
+## Layout (current)
+
+Root `Cargo.toml` is both the workspace root and the app package: the axum server and the Leptos UI live in one crate (see D-011).
 
 ```
-crates/api      axum: /api/* REST + /stream/:track + Leptos fallback
-crates/domain   models, errors, service functions
-crates/db       migrations + sqlx queries
-crates/worker   tokio jobs: Discover Weekly, transcode, cleanup
-crates/seed     bin: upload audio to MinIO + insert metadata
-web/            Leptos app (ssr feature)
-docs/           PROGRESS.md, DECISIONS.md
+Cargo.toml          workspace root + app package
+src/app.rs          Leptos UI + routes
+src/main.rs         axum server, /health
+src/lib.rs          WASM hydration entry
+style/main.css
+public/             static assets copied to the site root
+docker-compose.yml  Postgres + MinIO
+.github/workflows/  CI
 ```
+
+At M2 the service/db/seed code splits into `crates/*`.
 
 ## Commands
 
-Not scaffolded yet. Once M1 lands this section must list the real commands, currently expected:
-
 ```sh
-docker compose up -d     # Postgres, MinIO
-sqlx migrate run
-cargo leptos watch
-cargo test
+docker compose up -d                      # Postgres, MinIO
+cargo leptos watch                        # dev server on 127.0.0.1:3000
+cargo leptos serve --release              # build + serve release
+cargo test --features ssr
+cargo fmt --all --check
+cargo clippy --features ssr -- -D warnings
 ```
+
+Requires rustup (stable + `wasm32-unknown-unknown`) and `cargo-leptos`. On this machine `~/.cargo/bin` is in `~/.zshrc`; non-interactive shells must `export PATH="$HOME/.cargo/bin:$PATH"` first.
 
 ## Documentation protocol — keep it live
 
@@ -55,4 +62,4 @@ This repo's memory lives in `docs/`, not in chat history. Update it in the same 
 
 ## Current state
 
-M1 not started. Nothing scaffolded yet.
+M1 done (2026-12-06): `cargo leptos build` and `serve` verified, `/health` returns ok, compose healthy, CI checks pass. Next: M2 — catalog + auth.

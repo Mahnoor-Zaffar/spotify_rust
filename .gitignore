@@ -6,9 +6,6 @@
 .env
 .env.*
 
-# Local services
-/minio-data
-
 # macOS / editor
 .DS_Store
 .idea/

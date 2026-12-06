@@ -1,0 +1,60 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: spotify
+      POSTGRES_PASSWORD: spotify
+      POSTGRES_DB: spotify
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U spotify"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # S3-compatible object store (see D-005 / D-012). MinIO's public images are
+  # no longer anonymously pullable, so local dev uses RustFS.
+  rustfs:
+    image: rustfs/rustfs:latest
+    depends_on:
+      volume-permission-helper:
+        condition: service_completed_successfully
+    ports:
+      - "9000:9000" # S3 API
+      - "9001:9001" # console
+    environment:
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ADDRESS: 0.0.0.0:9000
+      RUSTFS_CONSOLE_ADDRESS: 0.0.0.0:9001
+      RUSTFS_CONSOLE_ENABLE: "true"
+      RUSTFS_ACCESS_KEY: rustfsadmin
+      RUSTFS_SECRET_KEY: rustfsadmin
+      RUSTFS_OBS_LOG_DIRECTORY: /logs
+    volumes:
+      - rustfs_data:/data
+      - rustfs_logs:/logs
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/health/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  volume-permission-helper:
+    image: alpine:latest
+    network_mode: none
+    volumes:
+      - rustfs_data:/data
+      - rustfs_logs:/logs
+    command: >
+      sh -ec 'for dir in /data /logs; do chown -R 10001:10001 "$$dir"; done; echo "volumes ready"'
+    restart: "no"
+
+volumes:
+  pgdata:
+  rustfs_data:
+  rustfs_logs:

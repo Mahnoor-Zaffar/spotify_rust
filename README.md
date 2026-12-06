@@ -4,14 +4,14 @@ A Spotify-style music streaming app — backend and UI in Rust. One axum binary 
 
 This is a portfolio project: it aims at a complete, working core loop (browse → play → collect → discover), not a feature-parity checklist.
 
-> **Status: pre-M1.** The repo currently holds the plan, stack decisions, and docs. Scaffolding starts at M1 — see [docs/PROGRESS.md](docs/PROGRESS.md).
+> **Status: M1 complete.** The app builds and runs locally: Leptos SSR + hydration, `/health`, and Postgres + RustFS via docker-compose. Next is M2 (catalog + auth) — see [docs/PROGRESS.md](docs/PROGRESS.md).
 
 ## Stack
 
 - **API** — axum + tokio + tower
 - **Database** — Postgres + sqlx
 - **Frontend** — Leptos, SSR + WASM via cargo-leptos
-- **Storage** — MinIO locally (S3 API)
+- **Storage** — RustFS locally (S3 API)
 - **Auth** — argon2 + JWT
 - **Audio** — HTTP Range streaming; HLS later
 
@@ -29,13 +29,12 @@ Seven milestones, each independently shippable: runs → catalog → play → co
 
 ## Getting started
 
-Nothing runs yet. Once M1 lands, the expected flow is:
-
 ```sh
-docker compose up -d   # Postgres, MinIO
-sqlx migrate run
-cargo leptos watch
+docker compose up -d      # Postgres + RustFS (S3 API)
+cargo leptos watch        # dev server at http://127.0.0.1:3000, /health
 ```
+
+Requires rustup (stable + `wasm32-unknown-unknown`) and `cargo-leptos`. On this machine `~/.cargo/bin` is added to `~/.zshrc`; non-interactive shells should `export PATH="$HOME/.cargo/bin:$PATH"` first.
 
 ## License
 
