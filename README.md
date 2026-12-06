@@ -4,7 +4,7 @@ A Spotify-style music streaming app — backend and UI in Rust. One axum binary 
 
 This is a portfolio project: it aims at a complete, working core loop (browse → play → collect → discover), not a feature-parity checklist.
 
-> **Status: M1 complete.** The app builds and runs locally: Leptos SSR + hydration, `/health`, and Postgres + RustFS via docker-compose. Next is M2 (catalog + auth) — see [docs/PROGRESS.md](docs/PROGRESS.md).
+> **Status: M2 complete.** Browse the seeded catalog, search tracks, and sign up / sign in with a session cookie. Audio playback is M3 — see [docs/PROGRESS.md](docs/PROGRESS.md).
 
 ## Stack
 
@@ -30,9 +30,11 @@ Seven milestones, each independently shippable: runs → catalog → play → co
 ## Getting started
 
 ```sh
-docker compose up -d      # Postgres + RustFS (S3 API)
+docker compose up -d      # Postgres (host port 5433) + RustFS (S3 API)
 cargo leptos watch        # dev server at http://127.0.0.1:3000, /health
 ```
+
+Postgres is published on **5433** because a machine-local Postgres commonly holds 5432 and would shadow the container. Set `DATABASE_URL` to override.
 
 Requires rustup (stable + `wasm32-unknown-unknown`) and `cargo-leptos`. On this machine `~/.cargo/bin` is added to `~/.zshrc`; non-interactive shells should `export PATH="$HOME/.cargo/bin:$PATH"` first.
 

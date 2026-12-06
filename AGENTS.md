@@ -12,10 +12,10 @@ A Spotify-style music streaming app — backend and UI in Rust. Portfolio projec
 | Layer | Choice |
 |---|---|
 | API | axum + tokio + tower |
-| DB | Postgres + sqlx (compile-checked queries, migrations) |
+| DB | Postgres + sqlx (runtime-checked queries + migrations, see D-013) |
 | Frontend | Leptos SSR + WASM, built with cargo-leptos |
 | Files | RustFS locally (S3 API) |
-| Auth | argon2 + JWT (refresh in HttpOnly cookie) |
+| Auth | argon2 + JWT session cookie (D-014) |
 | Audio | static files + HTTP Range; ffmpeg → HLS later |
 
 No Redis, Meilisearch, Stripe, or email until a milestone needs them (see D-009).
@@ -27,20 +27,28 @@ Root `Cargo.toml` is both the workspace root and the app package: the axum serve
 ```
 Cargo.toml          workspace root + app package
 src/app.rs          Leptos UI + routes
-src/main.rs         axum server, /health
-src/lib.rs          WASM hydration entry
+src/api.rs          #[server] functions: catalog, auth, session
+src/models.rs       DTOs shared by the server and the WASM client
+src/auth.rs         argon2 hashing + session JWT/cookie (ssr only)
+src/queries.rs      sqlx catalog and user queries (ssr only)
+src/state.rs        AppState: pool, JWT secret, Leptos options (ssr only)
+src/main.rs         axum server, /health, /api
+src/lib.rs          module tree + WASM hydration entry
+migrations/         schema (0001) + seed catalog (0002)
 style/main.css
 public/             static assets copied to the site root
-docker-compose.yml  Postgres + MinIO
+docker-compose.yml  Postgres + RustFS
 .github/workflows/  CI
 ```
 
-At M2 the service/db/seed code splits into `crates/*`.
+Single crate through M2 (D-015); `crates/*` waits until something else needs to consume it.
+
+Env: `DATABASE_URL` (default `postgres://spotify:spotify@localhost:5433/spotify` — 5433 because a native Postgres often owns 5432 and shadows the container) and `JWT_SECRET` (defaults to a dev-only value with a warning). Migrations run on startup, seed catalog included.
 
 ## Commands
 
 ```sh
-docker compose up -d                      # Postgres, MinIO
+docker compose up -d                      # Postgres, RustFS
 cargo leptos watch                        # dev server on 127.0.0.1:3000
 cargo leptos serve --release              # build + serve release
 cargo test --features ssr
@@ -62,4 +70,4 @@ This repo's memory lives in `docs/`, not in chat history. Update it in the same 
 
 ## Current state
 
-M1 done (2026-12-06): `cargo leptos build` and `serve` verified, `/health` returns ok, compose healthy, CI checks pass. Next: M2 — catalog + auth.
+M2 done (2026-12-06): Postgres schema + seed catalog (52 tracks), browse and search pages, signup/login/logout with an HttpOnly JWT session, `/me`, 4 unit tests. Next: M3 — playback.

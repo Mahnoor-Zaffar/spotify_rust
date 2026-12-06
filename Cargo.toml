@@ -17,9 +17,14 @@ crate-type = ["cdylib", "rlib"]
 leptos = { version = "0.8" }
 leptos_router = { version = "0.8" }
 leptos_meta = { version = "0.8" }
+serde = { version = "1", features = ["derive"] }
+uuid = { version = "1", features = ["serde", "v4", "js"] }
 axum = { version = "0.8", optional = true }
+argon2 = { version = "0.6", optional = true }
 console_error_panic_hook = { version = "0.1", optional = true }
+jsonwebtoken = { version = "12", default-features = false, features = ["rust_crypto"], optional = true }
 leptos_axum = { version = "0.8", optional = true }
+sqlx = { version = "0.9", features = ["runtime-tokio", "postgres", "uuid", "migrate"], optional = true }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net"], optional = true }
 wasm-bindgen = { version = "0.2.106", optional = true }
 
@@ -30,9 +35,12 @@ hydrate = [
     "dep:wasm-bindgen",
 ]
 ssr = [
+    "dep:argon2",
     "dep:axum",
-    "dep:tokio",
+    "dep:jsonwebtoken",
     "dep:leptos_axum",
+    "dep:sqlx",
+    "dep:tokio",
     "leptos/ssr",
     "leptos_meta/ssr",
     "leptos_router/ssr",

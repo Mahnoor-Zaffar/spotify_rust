@@ -76,3 +76,23 @@ accepted · 2026-12-06
 `Cargo.toml` is both the workspace root and the app package (axum server + Leptos lib); `[workspace]` is left empty so `crates/*` can be added at M2.
 Why: cargo-leptos is simplest when one package owns both the server and the WASM library; empty domain/db crates would be dead code.
 Rejected: separate `web/` + `crates/api` now — workspace friction and wiring before anything exists.
+
+## D-013 — sqlx runtime-checked queries
+accepted · 2026-12-06
+Queries use `sqlx::query_as` with an explicit row tuple, not the `query!` macros.
+Why: `query!` needs a live database (or committed `.sqlx` offline data) at compile time; CI and a fresh clone stay database-free, and the mapping is type-checked anyway.
+Rejected: `query!` + `cargo sqlx prepare` (extra tooling and a CLI to keep in sync for one developer).
+Revisit: if column/row drift becomes a real bug source, switch to offline mode.
+
+## D-014 — Session: one HS256 JWT in an HttpOnly cookie
+accepted · 2026-12-06
+Signup/login issue a 7-day JWT (`sub` = user id) as `session=…; HttpOnly; SameSite=Lax`, verified per request; logout clears it.
+Why: the M2 need is "who is calling"; a refresh-token pair buys nothing without token expiry churn or device management.
+Rejected: access + refresh pair with rotation (more moving parts, later milestone), server-side session table (extra query + cleanup job).
+Revisit: when expiry/forced logout or multiple devices must be handled.
+
+## D-015 — Stay single-crate through M2
+supersedes the split timing in D-011 · 2026-12-06
+Server code lives in `src/{auth,queries,state}.rs` gated on `ssr`; `src/{api,app,models}.rs` compile for both targets.
+Why: `crates/*` would add four manifests and cross-crate `cfg` plumbing with no consumer yet; the `ssr` gate already keeps sqlx/argon2 out of the WASM build.
+Rejected: splitting now (churn now, same work later).
