@@ -1,6 +1,7 @@
 //! Playback: queue, transport controls, and the resume position. All state lives
 //! on the client (D-016); the server only streams bytes.
 
+use crate::api;
 use crate::models::{clock, Track};
 use leptos::html::Audio;
 use leptos::prelude::*;
@@ -56,6 +57,7 @@ pub struct Player {
     shuffle: RwSignal<bool>,
     repeat: RwSignal<Repeat>,
     show_queue: RwSignal<bool>,
+    show_lyrics: RwSignal<bool>,
     /// Which track id is currently loaded into the `<audio>` element.
     loaded: RwSignal<Option<Uuid>>,
     /// Whole second last written to storage, to avoid a write 4× a second.
@@ -84,6 +86,7 @@ impl Player {
             shuffle: RwSignal::new(false),
             repeat: RwSignal::new(Repeat::Off),
             show_queue: RwSignal::new(false),
+            show_lyrics: RwSignal::new(false),
             loaded: RwSignal::new(None),
             saved_second: RwSignal::new(0),
         }
@@ -356,6 +359,67 @@ pub fn PlayerBar() -> impl IntoView {
         }
     });
 
+    // Only fetched while the panel is open; re-runs when the track changes.
+    let lyrics = Resource::new(
+        move || player.current().map(|track| track.id),
+        |id| async move {
+            match id {
+                Some(id) => api::lyrics(id).await,
+                None => Ok(None),
+            }
+        },
+    );
+
+    // Keyboard: space play/pause, ←/→ seek 5 s, q queue, l lyrics.
+    #[cfg(feature = "hydrate")]
+    Effect::new(move |_| {
+        use wasm_bindgen::JsCast;
+        let Some(window) = web_sys::window() else {
+            return;
+        };
+        let closure = wasm_bindgen::closure::Closure::<dyn FnMut(web_sys::KeyboardEvent)>::new(
+            move |event: web_sys::KeyboardEvent| {
+                if event.ctrl_key() || event.meta_key() || event.alt_key() {
+                    return;
+                }
+                let typing = event
+                    .target()
+                    .and_then(|target| target.dyn_into::<web_sys::HtmlElement>().ok())
+                    .is_some_and(|element| {
+                        matches!(element.tag_name().as_str(), "INPUT" | "TEXTAREA" | "SELECT")
+                            || element.is_content_editable()
+                    });
+                if typing {
+                    return;
+                }
+
+                match event.key().as_str() {
+                    " " => {
+                        event.prevent_default();
+                        player.toggle();
+                    }
+                    "ArrowRight" => {
+                        event.prevent_default();
+                        let end = player.duration.get_untracked();
+                        let next = player.position.get_untracked() + 5.0;
+                        player.seek(if end > 0.0 { next.min(end) } else { next });
+                    }
+                    "ArrowLeft" => {
+                        event.prevent_default();
+                        player.seek((player.position.get_untracked() - 5.0).max(0.0));
+                    }
+                    "q" | "Q" => player.show_queue.update(|open| *open = !*open),
+                    "l" | "L" => player.show_lyrics.update(|open| *open = !*open),
+                    _ => {}
+                }
+            },
+        );
+        let _ =
+            window.add_event_listener_with_callback("keydown", closure.as_ref().unchecked_ref());
+        // shortcut: one listener per page load, never removed.
+        closure.forget();
+    });
+
     view! {
         <audio
             node_ref=player.audio
@@ -466,6 +530,12 @@ pub fn PlayerBar() -> impl IntoView {
                 >
                     "Queue"
                 </button>
+                <button
+                    class=move || if player.show_lyrics.get() { "chip on" } else { "chip" }
+                    on:click=move |_| player.show_lyrics.update(|open| *open = !*open)
+                >
+                    "Lyrics"
+                </button>
             </div>
         </div>
 
@@ -512,6 +582,31 @@ pub fn PlayerBar() -> impl IntoView {
                                         .collect_view()
                                 }}
                             </ol>
+                        </aside>
+                    }
+                })
+        }}
+        {move || {
+            player
+                .show_lyrics
+                .get()
+                .then(|| {
+                    view! {
+                        <aside class="queue lyrics">
+                            <h3>"Lyrics"</h3>
+                            {move || match lyrics.get() {
+                                Some(Ok(Some(text))) => {
+                                    view! { <p class="lyrics-text">{text}</p> }.into_any()
+                                }
+                                Some(Ok(None)) => {
+                                    view! { <p class="muted">"No lyrics for this track."</p> }
+                                        .into_any()
+                                }
+                                Some(Err(_)) => {
+                                    view! { <p class="muted">"Lyrics unavailable."</p> }.into_any()
+                                }
+                                None => view! { <p class="muted">"Loading…"</p> }.into_any(),
+                            }}
                         </aside>
                     }
                 })

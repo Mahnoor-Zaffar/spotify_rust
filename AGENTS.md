@@ -17,6 +17,7 @@ A Spotify-style music streaming app — backend and UI in Rust. Portfolio projec
 | Files | RustFS locally (S3 API) |
 | Auth | argon2 + JWT session cookie (D-014) |
 | Audio | static files + HTTP Range; ffmpeg → HLS later |
+| PWA | manifest + network-first service worker (`public/`) |
 
 No Redis, Meilisearch, Stripe, or email until a milestone needs them (see D-009).
 
@@ -29,18 +30,19 @@ Cargo.toml          workspace root + app package
 src/app.rs          Leptos UI + routes (browse paging, search, collections, artist/album pages)
 src/api.rs          #[server] functions: catalog, auth, session
 src/models.rs       DTOs shared by the server and the WASM client
-src/player.rs       playback state + player bar (client; queue, transport, resume)
+src/player.rs       playback state + player bar (client; queue, transport, resume, lyrics, shortcuts)
 src/auth.rs         argon2 hashing + session JWT/cookie (ssr only)
 src/queries.rs      sqlx catalog, collection, follow and feed queries (ssr only)
-src/state.rs        AppState: pool, JWT secret, storage, Leptos options (ssr only)
+src/state.rs        AppState: pool, migrations, audio/lyrics/demo seeding (ssr only)
 src/storage.rs      RustFS/S3 client + placeholder audio seeding (ssr only)
 src/stream.rs       GET /api/stream/:id — Range-aware audio proxy (ssr only)
 src/worker.rs       background jobs: Discover Weekly recompute (startup + weekly, ssr only)
+src/openapi.rs      OpenAPI 3.1 doc + /docs page (ssr only)
 src/main.rs         axum server, /health, /api
 src/lib.rs          module tree + WASM hydration entry
-migrations/         schema (0001), seed catalog (0002), collections (0003), social (0004)
+migrations/         schema (0001), seed catalog (0002), collections (0003), social (0004), lyrics (0005)
 style/main.css
-public/             static assets copied to the site root
+public/             static assets: icons, manifest, pwa.js, sw.js
 docker-compose.yml  Postgres + RustFS
 .github/workflows/  CI
 ```
@@ -74,4 +76,4 @@ This repo's memory lives in `docs/`, not in chat history. Update it in the same 
 
 ## Current state
 
-M6 done (2026-12-08): follows (artists and people), public playlists at `/playlists/:id`, derived activity feed at `/feed`, and Discover Weekly (`/discover`) filled by the startup/weekly worker. 8 unit tests. Next: M7 — polish (lyrics, shortcuts, PWA, Swagger, demo seed, README).
+M7 done (2026-12-08): lyrics panel, keyboard shortcuts, PWA manifest + service worker, `/docs` + `/api/openapi.json`, placeholder lyrics and a demo seed at startup, rewritten README. 9 unit tests. The seven-milestone roadmap is complete; next is whatever the README's "what you can do" list does not yet cover.

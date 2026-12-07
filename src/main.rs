@@ -16,6 +16,8 @@ async fn main() {
 
     let app = Router::new()
         .route("/health", get(health))
+        .route("/api/openapi.json", get(spotify_rust::openapi::spec))
+        .route("/docs", get(spotify_rust::openapi::html))
         .route("/api/stream/{id}", get(spotify_rust::stream::audio))
         .leptos_routes_with_context(&state, routes, || {}, {
             let options = state.leptos_options.clone();

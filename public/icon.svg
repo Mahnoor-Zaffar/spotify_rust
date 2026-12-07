@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="spotify_rust">
+  <rect width="512" height="512" rx="96" fill="#121212"/>
+  <circle cx="256" cy="256" r="150" fill="#1db954"/>
+  <g fill="none" stroke="#121212" stroke-linecap="round">
+    <path d="M176 214c58-20 120-14 168 18" stroke-width="22"/>
+    <path d="M188 266c48-16 100-11 140 15" stroke-width="19"/>
+    <path d="M200 314c38-12 80-8 112 12" stroke-width="16"/>
+  </g>
+</svg>

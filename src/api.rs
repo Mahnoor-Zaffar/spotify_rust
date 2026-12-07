@@ -466,3 +466,10 @@ pub async fn discover_weekly() -> Result<Option<Vec<Track>>, ServerFnError> {
         .await
         .map(Some)
 }
+
+/// Public: the catalog is browseable signed out, so are its lyrics.
+#[server]
+pub async fn lyrics(track: Uuid) -> Result<Option<String>, ServerFnError> {
+    let state = expect_context::<crate::state::AppState>();
+    db(crate::queries::lyrics(&state.db, track)).await
+}

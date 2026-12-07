@@ -177,6 +177,15 @@ pub async fn search_tracks(db: &PgPool, needle: &str) -> Result<Vec<Track>> {
     Ok(rows.into_iter().map(to_track).collect())
 }
 
+pub async fn lyrics(db: &PgPool, track: Uuid) -> Result<Option<String>> {
+    let row: Option<(Option<String>,)> = sqlx::query_as("select lyrics from tracks where id = $1")
+        .bind(track)
+        .fetch_optional(db)
+        .await?;
+
+    Ok(row.and_then(|(lyrics,)| lyrics))
+}
+
 pub async fn create_user(
     db: &PgPool,
     email: &str,

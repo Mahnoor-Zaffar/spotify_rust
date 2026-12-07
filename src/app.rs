@@ -16,6 +16,10 @@ pub fn shell(options: LeptosOptions) -> impl IntoView {
             <head>
                 <meta charset="utf-8"/>
                 <meta name="viewport" content="width=device-width, initial-scale=1"/>
+                <meta name="theme-color" content="#121212"/>
+                <link rel="manifest" href="/manifest.webmanifest"/>
+                <link rel="icon" href="/icon.svg" type="image/svg+xml"/>
+                <script src="/pwa.js" defer></script>
                 <AutoReload options=options.clone() />
                 <HydrationScripts options/>
                 <MetaTags/>
@@ -49,6 +53,7 @@ pub fn App() -> impl IntoView {
                     <A href="/library">"Your library"</A>
                     <A href="/feed">"Feed"</A>
                     <A href="/me">"Account"</A>
+                    <a href="/docs">"API"</a>
                 </nav>
             </header>
             <main>

@@ -181,3 +181,31 @@ Rejected: on-request computation (a page load would pay for the SQL), incrementa
 maintenance (nothing here is hot enough), a queue/cron dependency (D-009).
 Known limits: `shortcut:` the worker recomputes for every user on one connection
 with no backoff; fine for a local demo, revisit with real signup volume.
+
+## D-021 — Generated lyrics, a seed that fills a fresh clone, and a hand-built OpenAPI doc
+accepted · 2026-12-08
+Lyrics are a nullable `tracks.lyrics` column filled at startup for any track that
+has none (`placeholder_lyrics`), the same move as the placeholder audio: the
+catalog is synthetic, so the demo needs text, not licensing. The stanza is
+deterministic from the title and artist, which also makes it testable.
+The demo seed (`seed_demo`) creates `demo@example.com` and `rita@example.com`
+(password `hunter2hunter2`), gives the first a playlist, three likes, a saved
+album and a followed artist, gives the second a public playlist and a like, and
+follows her from the demo account — so `/library`, `/feed` and `/discover` are
+populated on a fresh clone. It no-ops once the demo account owns a playlist.
+Why: empty pages make the project look unfinished; seeding through the same
+`queries` functions the API uses keeps one code path and no duplicate SQL.
+Rejected: SQL-only seed (duplicates the query layer), seeding from the UI (a demo
+machine must not need clicks), a separate `--seed` binary (another entry point).
+Keyboard shortcuts live in one `keydown` listener on `window` (`src/player.rs`),
+created once per page load and never removed; it ignores modifier combos and
+events whose target is an input, textarea, select or contenteditable. `shortcut:`
+a single listener is fine because there is exactly one player bar.
+`/docs` and `/api/openapi.json` are one table in `src/openapi.rs`, so the readable
+page and the machine document cannot drift; the Leptos server functions are
+listed by name because their URLs carry a per-build hash. Rejected: a derive-based
+OpenAPI crate (it cannot see `#[server]` functions, so it would document the wrong
+surface and add dependencies for three routes).
+Known limits: lyrics are a single stanza, not timed; the service worker is
+network-first and caches only same-origin GETs (never `/api/`), so nothing is
+precached beyond `/` and the manifest.

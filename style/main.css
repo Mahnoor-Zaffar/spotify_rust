@@ -494,3 +494,17 @@ input[type="range"] {
     color: var(--muted);
     text-align: center;
 }
+
+/* Lyrics panel: bottom-left so it never covers the queue. */
+.queue.lyrics {
+    left: 16px;
+    right: auto;
+    width: 340px;
+}
+
+.lyrics-text {
+    margin: 0;
+    font-size: 0.92rem;
+    line-height: 1.7;
+    white-space: pre-line;
+}

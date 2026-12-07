@@ -12,11 +12,11 @@ Status values: `todo` · `doing` · `done` · `cut`
 | M4 | Collect | playlist CRUD + drag reorder, liked songs, saved albums | done |
 | M5 | Pages | artist/album/playlist pages, entity search, infinite scroll | done |
 | M6 | Social + recs | follow users/artists, public playlists, activity feed, Discover Weekly worker | done |
-| M7 | Polish | lyrics, shortcuts, PWA, Swagger, demo seed, README | todo |
+| M7 | Polish | lyrics, shortcuts, PWA, Swagger, demo seed, README | done |
 
 ## Now
 
-M6 done. Next: M7 — polish (lyrics, shortcuts, PWA, Swagger, demo seed, README).
+M7 done. The seven-milestone roadmap is complete.
 
 ## Log
 

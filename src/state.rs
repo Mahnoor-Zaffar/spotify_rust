@@ -4,6 +4,7 @@ use leptos::prelude::LeptosOptions;
 use sqlx::postgres::PgPoolOptions;
 use sqlx::PgPool;
 use std::sync::Arc;
+use uuid::Uuid;
 
 use crate::storage::Storage;
 
@@ -55,6 +56,8 @@ impl AppState {
 
         let storage = Storage::connect().await;
         seed_audio(&db, &storage).await;
+        seed_lyrics(&db).await;
+        seed_demo(&db).await;
 
         Self {
             leptos_options,
@@ -99,5 +102,165 @@ async fn seed_audio(db: &PgPool, storage: &Storage) {
 
     if uploaded > 0 {
         leptos::logging::log!("seeded {uploaded} placeholder audio objects");
+    }
+}
+
+/// Fills lyrics for any track that has none. The text is generated, not
+/// licensed: this catalog's audio is a tone, its lyrics are a stanza.
+async fn seed_lyrics(db: &PgPool) {
+    let rows: Vec<(Uuid, String, String)> = match sqlx::query_as(
+        "select t.id, t.title, ar.name
+         from tracks t
+         join artists ar on ar.id = t.artist_id
+         where t.lyrics is null",
+    )
+    .fetch_all(db)
+    .await
+    {
+        Ok(rows) => rows,
+        Err(e) => return leptos::logging::warn!("lyrics seed query failed: {e}"),
+    };
+
+    for (id, title, artist) in &rows {
+        let text = placeholder_lyrics(title, artist);
+        if let Err(e) = sqlx::query("update tracks set lyrics = $2 where id = $1")
+            .bind(id)
+            .bind(&text)
+            .execute(db)
+            .await
+        {
+            return leptos::logging::warn!("lyrics seed failed for {title}: {e}");
+        }
+    }
+
+    if !rows.is_empty() {
+        leptos::logging::log!("seeded lyrics for {} tracks", rows.len());
+    }
+}
+
+/// Deterministic, so the seed is idempotent and testable.
+fn placeholder_lyrics(title: &str, artist: &str) -> String {
+    format!(
+        "[Verse 1]\n\
+         {title}, and the room goes quiet\n\
+         {artist} on a borrowed night\n\
+         Every window holds a little light\n\
+         \n\
+         [Chorus]\n\
+         Sing it back until the morning finds us\n\
+         {title}, {title}\n\
+         \n\
+         [Outro]\n\
+         (placeholder lyrics for the demo catalog)"
+    )
+}
+
+const DEMO_EMAIL: &str = "demo@example.com";
+const OTHER_EMAIL: &str = "rita@example.com";
+const DEMO_PASSWORD: &str = "hunter2hunter2";
+
+/// Two accounts with a little collection each, so a fresh clone opens with a
+/// library, a feed and a Discover Weekly instead of blank pages. Idempotent: an
+/// account that already has playlists is left alone.
+async fn seed_demo(db: &PgPool) {
+    let Some(demo) = ensure_user(db, DEMO_EMAIL, "Demo Listener").await else {
+        return;
+    };
+    let Some(other) = ensure_user(db, OTHER_EMAIL, "Rita Okafor").await else {
+        return;
+    };
+
+    let tracks: Vec<Uuid> =
+        match sqlx::query_as::<_, (Uuid,)>("select id from tracks order by title limit 6")
+            .fetch_all(db)
+            .await
+        {
+            Ok(rows) if rows.len() == 6 => rows.into_iter().map(|(id,)| id).collect(),
+            _ => return leptos::logging::warn!("demo seed skipped: catalog is empty"),
+        };
+    let albums: Vec<(Uuid,)> = match sqlx::query_as("select id from albums order by title limit 1")
+        .fetch_all(db)
+        .await
+    {
+        Ok(rows) => rows,
+        Err(e) => return leptos::logging::warn!("demo seed album lookup failed: {e}"),
+    };
+    let artists: Vec<(Uuid,)> = match sqlx::query_as("select id from artists order by name limit 1")
+        .fetch_all(db)
+        .await
+    {
+        Ok(rows) => rows,
+        Err(e) => return leptos::logging::warn!("demo seed artist lookup failed: {e}"),
+    };
+
+    let seeded = crate::queries::playlists(db, demo)
+        .await
+        .map(|list| !list.is_empty())
+        .unwrap_or(false);
+
+    if !seeded {
+        match crate::queries::create_playlist(db, demo, "Late night").await {
+            Ok(playlist) => {
+                for track in &tracks[..5] {
+                    let _ = crate::queries::add_to_playlist(db, demo, playlist.id, *track).await;
+                }
+            }
+            Err(e) => leptos::logging::warn!("demo playlist seed failed: {e}"),
+        }
+
+        for track in &tracks[..3] {
+            let _ = crate::queries::set_liked(db, demo, *track, true).await;
+        }
+        if let Some((album,)) = albums.first() {
+            let _ = crate::queries::set_album_saved(db, demo, *album, true).await;
+        }
+        if let Some((artist,)) = artists.first() {
+            let _ = crate::queries::set_artist_followed(db, demo, *artist, true).await;
+        }
+
+        // The other account publishes something, so the feed has an item.
+        if let Ok(playlist) = crate::queries::create_playlist(db, other, "Rita radio").await {
+            let _ = crate::queries::add_to_playlist(db, other, playlist.id, tracks[1]).await;
+            let _ = crate::queries::set_playlist_public(db, other, playlist.id, true).await;
+        }
+        let _ = crate::queries::set_liked(db, other, tracks[1], true).await;
+        let _ = crate::queries::set_user_followed(db, demo, other, true).await;
+
+        leptos::logging::log!("seeded demo accounts ({DEMO_EMAIL} / {OTHER_EMAIL})");
+    }
+}
+
+async fn ensure_user(db: &PgPool, email: &str, display_name: &str) -> Option<Uuid> {
+    match crate::queries::user_by_email(db, email).await {
+        Ok(Some((user, _))) => Some(user.id),
+        Ok(None) => {
+            let hash = crate::auth::hash_password(DEMO_PASSWORD).ok()?;
+            crate::queries::create_user(db, email, display_name, &hash)
+                .await
+                .ok()
+                .map(|user| user.id)
+        }
+        Err(e) => {
+            leptos::logging::warn!("demo seed user lookup failed: {e}");
+            None
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::placeholder_lyrics;
+
+    #[test]
+    fn placeholder_lyrics_name_the_track_and_artist() {
+        let text = placeholder_lyrics("Counterweight", "Atlas in Reverse");
+        assert!(text.contains("Counterweight"));
+        assert!(text.contains("Atlas in Reverse"));
+        assert!(text.starts_with("[Verse 1]"));
+        // deterministic: same inputs, same stanza
+        assert_eq!(
+            text,
+            placeholder_lyrics("Counterweight", "Atlas in Reverse")
+        );
     }
 }
