@@ -120,3 +120,20 @@ Rejected: presigned/S3 URLs directly from `<audio>` (no authz hook, CORS setup),
 real audio in git.
 `shortcut:` placeholder audio is a tone at a fraction of the listed duration —
 replace with real uploads (or HLS) when licensed audio exists.
+
+## D-018 — Collections live in Postgres, owned by `user_id`; order is a list
+accepted · 2026-12-08
+Four tables (D-0003 migration `0003_collections.sql`): `playlists`,
+`playlist_tracks (playlist_id, track_id, position)`, `liked_tracks`,
+`saved_albums`. Every query carries `user_id` in its `where`, so a foreign id
+behaves like a missing one; counts are computed with `count(*)`, never stored.
+Reordering takes the full ordered id list from the client and rewrites `position`
+inside a transaction (one statement per track).
+Why: SQLite-style ordered rows keep drag results exact without gap bookkeeping;
+ownership in the query removes a separate authorization step from each handler.
+Rejected: sparse integer gaps between rows (needs renumbering eventually), a
+linked-list `next`/`prev` (painful to read), server-side order merge (client
+already knows the final order).
+Also: `reorder_playlist` opts into JSON input (`#[server(input = Json)]`) because
+url-encoding cannot carry `Vec<Uuid>`; every other function stays url-encoded.
+Duplicate tracks in one playlist are ignored (`primary key (playlist_id, track_id)`).

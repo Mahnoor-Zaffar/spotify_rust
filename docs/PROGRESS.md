@@ -9,19 +9,22 @@ Status values: `todo` · `doing` · `done` · `cut`
 | M1 | Runs | workspace + cargo-leptos, compose up, `/health`, Leptos hello page, CI | done |
 | M2 | Catalog | seed ~50 tracks, browse + search, signup/login, `/me` | done |
 | M3 | Play | Range streaming, player bar (play/pause/seek/volume/queue/shuffle/repeat), resume position | done |
-| M4 | Collect | playlist CRUD + drag reorder, liked songs, saved albums | todo |
+| M4 | Collect | playlist CRUD + drag reorder, liked songs, saved albums | done |
 | M5 | Pages | artist/album/playlist pages, entity search, infinite scroll | todo |
 | M6 | Social + recs | follow users/artists, public playlists, activity feed, Discover Weekly worker | todo |
 | M7 | Polish | lyrics, shortcuts, PWA, Swagger, demo seed, README | todo |
 
 ## Now
 
-M3 done. Next: M4 — collect (playlist CRUD + drag reorder, liked songs, saved albums).
+M4 done. Next: M5 — pages (artist/album/playlist pages, entity search, infinite scroll).
 
 ## Log
 
 Newest first. One line per meaningful change, naming the files or decision touched.
 
+- 2026-12-08 — M4 verified: create/rename/delete playlist, add via catalog search, drag reorder persisted across a reload, duplicate add ignored, like/unlike with optimistic hearts, liked page + Play all, save/unsave album, and per-user isolation (anonymous and foreign-id requests get nothing). 8 unit tests.
+- 2026-12-08 — M4 code: `migrations/0003_collections.sql`, collection queries in `src/queries.rs`, 12 server fns in `src/api.rs`, `/library`, `/library/liked`, `/library/playlists/:id` plus hearts/save buttons in `src/app.rs`. See D-018.
+- 2026-12-08 — Fixed a real hydration panic (blank page, 500 on submit): the library page read its resource outside `<Suspense>`, so the cursor-based hydrate hit `Element::cast_from(None).unwrap()`. Every resource read is now inside `Suspense` or an effect.
 - 2026-12-07 — M3 verified: `/api/stream/:id` answers `200` (160 KB WAV) and `206` + `Content-Range` for `bytes=0-99` / suffix ranges / past-end, `404` unknown id; browser plays, pauses, seeks, next/prev (prev restarts past 3 s, wraps at the top), volume, shuffle, repeat off/all/one, auto-advance on track end, queue panel, and resume at the saved playhead after a reload.
 - 2026-12-07 — M3 code: `src/stream.rs` (Range proxy over RustFS), `src/storage.rs` (S3 client + placeholder tone seeder, 52 objects uploaded on first run), `src/player.rs` (queue, transport, localStorage prefs/resume, player bar), clickable rows in `src/app.rs`, player CSS. See D-016 and D-017.
 - 2026-12-07 — Fixed a hydration mismatch: preferences were read from `localStorage` during SSR, so the player showed defaults while behaving otherwise. They are now applied by `Player::restore` after hydration.

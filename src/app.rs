@@ -1,11 +1,13 @@
 use crate::api;
-use crate::models::{clock, Track};
+use crate::models::{clock, Album, Track};
 use crate::player::{Player, PlayerBar};
 use leptos::prelude::*;
 use leptos_meta::{provide_meta_context, MetaTags, Stylesheet, Title};
 use leptos_router::components::{Route, Router, Routes, A};
-use leptos_router::hooks::use_navigate;
-use leptos_router::StaticSegment;
+use leptos_router::hooks::{use_navigate, use_params_map};
+use leptos_router::{ParamSegment, StaticSegment};
+use std::collections::HashSet;
+use uuid::Uuid;
 
 pub fn shell(options: LeptosOptions) -> impl IntoView {
     view! {
@@ -29,12 +31,14 @@ pub fn shell(options: LeptosOptions) -> impl IntoView {
 pub fn App() -> impl IntoView {
     provide_meta_context();
     provide_context(Player::new());
+    provide_context(RwSignal::new(None::<String>));
 
     view! {
         <Stylesheet id="leptos" href="/pkg/spotify_rust.css"/>
         <Title text="spotify_rust"/>
 
         <Router>
+            <Notice/>
             <header class="topbar">
                 <span class="brand">
                     <A href="/">"spotify_rust"</A>
@@ -42,6 +46,7 @@ pub fn App() -> impl IntoView {
                 <nav class="nav">
                     <A href="/">"Browse"</A>
                     <A href="/search">"Search"</A>
+                    <A href="/library">"Your library"</A>
                     <A href="/me">"Account"</A>
                 </nav>
             </header>
@@ -49,6 +54,12 @@ pub fn App() -> impl IntoView {
                 <Routes fallback=|| "Page not found.".into_view()>
                     <Route path=StaticSegment("") view=HomePage/>
                     <Route path=StaticSegment("search") view=SearchPage/>
+                    <Route path=StaticSegment("library") view=LibraryPage/>
+                    <Route path=(StaticSegment("library"), StaticSegment("liked")) view=LikedPage/>
+                    <Route
+                        path=(StaticSegment("library"), StaticSegment("playlists"), ParamSegment("id"))
+                        view=PlaylistPage
+                    />
                     <Route path=StaticSegment("login") view=LoginPage/>
                     <Route path=StaticSegment("signup") view=SignupPage/>
                     <Route path=StaticSegment("me") view=AccountPage/>
@@ -57,6 +68,34 @@ pub fn App() -> impl IntoView {
             <PlayerBar/>
         </Router>
     }
+}
+
+/// One-line feedback strip (a failed save, an expired session).
+#[component]
+fn Notice() -> impl IntoView {
+    let notice = notice();
+    view! {
+        {move || {
+            notice
+                .get()
+                .map(|message| {
+                    view! {
+                        <div class="notice" role="status">
+                            <span>{message}</span>
+                            <button on:click=move |_| notice.set(None)>"Dismiss"</button>
+                        </div>
+                    }
+                })
+        }}
+    }
+}
+
+fn notice() -> RwSignal<Option<String>> {
+    expect_context::<RwSignal<Option<String>>>()
+}
+
+fn notify(message: impl Into<String>) {
+    notice().set(Some(message.into()));
 }
 
 fn loading() -> impl IntoView {
@@ -76,7 +115,56 @@ fn humanize(error: ServerFnError) -> String {
         .to_string()
 }
 
-fn track_list(tracks: Vec<Track>) -> impl IntoView {
+/// Like ids + saved album ids for the signed-in user, kept as sets so a row can
+/// ask "is this mine?" synchronously.
+fn personal_sets() -> (RwSignal<HashSet<Uuid>>, RwSignal<HashSet<Uuid>>) {
+    let liked = RwSignal::new(HashSet::<Uuid>::new());
+    let saved = RwSignal::new(HashSet::<Uuid>::new());
+    let personal = Resource::new(|| (), |_| api::personal());
+
+    Effect::new(move |_| {
+        if let Some(Ok(personal)) = personal.get() {
+            liked.set(personal.liked.into_iter().collect());
+            saved.set(personal.saved_albums.into_iter().collect());
+        }
+    });
+
+    (liked, saved)
+}
+
+fn toggle_like(likes: RwSignal<HashSet<Uuid>>, id: Uuid) {
+    let now = !likes.with_untracked(|set| set.contains(&id));
+    set_member(likes, id, now);
+    leptos::task::spawn_local(async move {
+        if let Err(e) = api::set_liked(id, now).await {
+            set_member(likes, id, !now);
+            notify(humanize(e));
+        }
+    });
+}
+
+fn toggle_saved(albums: RwSignal<HashSet<Uuid>>, id: Uuid) {
+    let now = !albums.with_untracked(|set| set.contains(&id));
+    set_member(albums, id, now);
+    leptos::task::spawn_local(async move {
+        if let Err(e) = api::set_album_saved(id, now).await {
+            set_member(albums, id, !now);
+            notify(humanize(e));
+        }
+    });
+}
+
+fn set_member(signal: RwSignal<HashSet<Uuid>>, id: Uuid, member: bool) {
+    signal.update(|set| {
+        if member {
+            set.insert(id);
+        } else {
+            set.remove(&id);
+        }
+    });
+}
+
+fn track_list(tracks: Vec<Track>, likes: Option<RwSignal<HashSet<Uuid>>>) -> impl IntoView {
     let player = expect_context::<Player>();
     let queue = tracks.clone();
 
@@ -88,6 +176,23 @@ fn track_list(tracks: Vec<Track>) -> impl IntoView {
                 .map(|(index, track)| {
                     let id = track.id;
                     let queue = queue.clone();
+                    let heart = likes.map(|likes| {
+                        view! {
+                            <button
+                                class=move || {
+                                    if likes.with(|set| set.contains(&id)) {
+                                        "icon heart on"
+                                    } else {
+                                        "icon heart"
+                                    }
+                                }
+                                title="Like"
+                                on:click=move |_| toggle_like(likes, id)
+                            >
+                                "♥"
+                            </button>
+                        }
+                    });
                     view! {
                         <li>
                             <button
@@ -102,6 +207,7 @@ fn track_list(tracks: Vec<Track>) -> impl IntoView {
                                 </span>
                                 <span class="track-time">{clock(track.duration_ms)}</span>
                             </button>
+                            {heart}
                         </li>
                     }
                 })
@@ -110,10 +216,51 @@ fn track_list(tracks: Vec<Track>) -> impl IntoView {
     }
 }
 
+fn album_list(albums: Vec<Album>, saved: Option<RwSignal<HashSet<Uuid>>>) -> impl IntoView {
+    view! {
+        <ul class="albums">
+            {albums
+                .into_iter()
+                .map(|album| {
+                    let id = album.id;
+                    let save = saved.map(|saved| {
+                        view! {
+                            <button
+                                class=move || {
+                                    if saved.with(|set| set.contains(&id)) {
+                                        "chip on"
+                                    } else {
+                                        "chip"
+                                    }
+                                }
+                                on:click=move |_| toggle_saved(saved, id)
+                            >
+                                {move || {
+                                    if saved.with(|set| set.contains(&id)) { "Saved" } else { "Save" }
+                                }}
+                            </button>
+                        }
+                    });
+                    view! {
+                        <li>
+                            <span class="album-title">{album.title}</span>
+                            <span class="album-meta">
+                                {album.artist}" · "{album.released_year}
+                            </span>
+                            {save}
+                        </li>
+                    }
+                })
+                .collect_view()}
+        </ul>
+    }
+}
+
 #[component]
 fn HomePage() -> impl IntoView {
     let albums = Resource::new(|| (), |_| api::albums());
     let tracks = Resource::new(|| (), |_| api::tracks());
+    let (liked, saved) = personal_sets();
 
     view! {
         <Title text="Browse · spotify_rust"/>
@@ -123,26 +270,7 @@ fn HomePage() -> impl IntoView {
             <h2>"Albums"</h2>
             <Suspense fallback=loading>
                 {move || match albums.get() {
-                    Some(Ok(list)) => (
-                        view! {
-                            <ul class="albums">
-                                {list
-                                    .into_iter()
-                                    .map(|album| {
-                                        view! {
-                                            <li>
-                                                <span class="album-title">{album.title}</span>
-                                                <span class="album-meta">
-                                                    {album.artist}" · "{album.released_year}
-                                                </span>
-                                            </li>
-                                        }
-                                    })
-                                    .collect_view()}
-                            </ul>
-                        }
-                    )
-                        .into_any(),
+                    Some(Ok(list)) => album_list(list, Some(saved)).into_any(),
                     Some(Err(e)) => failure(e).into_any(),
                     None => ().into_any(),
                 }}
@@ -153,7 +281,7 @@ fn HomePage() -> impl IntoView {
             <h2>"Tracks"</h2>
             <Suspense fallback=loading>
                 {move || match tracks.get() {
-                    Some(Ok(list)) => track_list(list).into_any(),
+                    Some(Ok(list)) => track_list(list, Some(liked)).into_any(),
                     Some(Err(e)) => failure(e).into_any(),
                     None => ().into_any(),
                 }}
@@ -166,6 +294,7 @@ fn HomePage() -> impl IntoView {
 fn SearchPage() -> impl IntoView {
     let (query, set_query) = signal(String::new());
     let results = Resource::new(move || query.get(), api::search_tracks);
+    let (liked, _) = personal_sets();
 
     view! {
         <Title text="Search · spotify_rust"/>
@@ -189,7 +318,7 @@ fn SearchPage() -> impl IntoView {
                         Some(Ok(list)) if list.is_empty() => {
                             view! { <p class="muted">"No matches."</p> }.into_any()
                         }
-                        Some(Ok(list)) => track_list(list).into_any(),
+                        Some(Ok(list)) => track_list(list, Some(liked)).into_any(),
                         Some(Err(e)) => failure(e).into_any(),
                         None => ().into_any(),
                     }
@@ -197,6 +326,552 @@ fn SearchPage() -> impl IntoView {
             }}
         </Suspense>
     }
+}
+
+#[component]
+fn LibraryPage() -> impl IntoView {
+    let (reload, set_reload) = signal(0u32);
+    let library = Resource::new(move || reload.get(), |_| api::library());
+    let (title, set_title) = signal(String::new());
+    let (renaming, set_renaming) = signal(None::<Uuid>);
+    let (draft, set_draft) = signal(String::new());
+
+    let create = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        let name = title.get_untracked();
+        leptos::task::spawn_local(async move {
+            match api::create_playlist(name).await {
+                Ok(_) => {
+                    set_title.set(String::new());
+                    set_reload.update(|n| *n += 1);
+                }
+                Err(e) => notify(humanize(e)),
+            }
+        });
+    };
+
+    view! {
+        <Title text="Your library · spotify_rust"/>
+        <h1>"Your library"</h1>
+
+        <form class="auth inline" on:submit=create>
+            <label>
+                "New playlist"
+                <input
+                    type="text"
+                    placeholder="Playlist name"
+                    prop:value=move || title.get()
+                    on:input=move |ev| set_title.set(event_target_value(&ev))
+                />
+            </label>
+            <button type="submit">"Create"</button>
+        </form>
+
+        <Suspense fallback=loading>
+        {move || match library.get() {
+            Some(Ok(None)) => {
+                view! {
+                    <p class="muted">
+                        "Sign in to keep playlists, liked songs and saved albums. "<a href="/login">"Sign in"</a>
+                    </p>
+                }
+                    .into_any()
+            }
+            Some(Ok(Some(library))) => {
+                view! {
+                    <p class="muted">
+                        <a href="/library/liked">"Liked songs"</a>
+                    </p>
+
+                    <section>
+                        <h2>"Playlists"</h2>
+                        {if library.playlists.is_empty() {
+                            view! { <p class="muted">"No playlists yet."</p> }.into_any()
+                        } else {
+                            view! {
+                                <ul class="row-list">
+                                    {library
+                                        .playlists
+                                        .into_iter()
+                                        .map(|playlist| {
+                                            let id = playlist.id;
+                                            let count = playlist.track_count;
+                                            let title = playlist.title;
+                                            view! {
+                                                <li class="row">
+                                                    {move || {
+                                                        // Fresh every run: the row re-renders when rename mode toggles.
+                                                        let name = title.clone();
+                                                        let view_name = name.clone();
+                                                        let rename_name = name.clone();
+                                                        if renaming.get() == Some(id) {
+                                                            view! {
+                                                                <input
+                                                                    class="rename"
+                                                                    prop:value=move || draft.get()
+                                                                    on:input=move |ev| set_draft.set(event_target_value(&ev))
+                                                                />
+                                                                <button
+                                                                    class="chip"
+                                                                    on:click=move |_| {
+                                                                        let name = draft.get_untracked();
+                                                                        leptos::task::spawn_local(async move {
+                                                                            match api::rename_playlist(id, name).await {
+                                                                                Ok(()) => {
+                                                                                    set_renaming.set(None);
+                                                                                    set_reload.update(|n| *n += 1);
+                                                                                }
+                                                                                Err(e) => notify(humanize(e)),
+                                                                            }
+                                                                        });
+                                                                    }
+                                                                >
+                                                                    "Save"
+                                                                </button>
+                                                                <button
+                                                                    class="chip"
+                                                                    on:click=move |_| set_renaming.set(None)
+                                                                >
+                                                                    "Cancel"
+                                                                </button>
+                                                            }
+                                                                .into_any()
+                                                        } else {
+                                                            view! {
+                                                                <span class="track-title">
+                                                                    <A href=format!("/library/playlists/{id}")>
+                                                                        {view_name}
+                                                                    </A>
+                                                                </span>
+                                                                <span class="track-meta">
+                                                                    {format!(
+                                                                        "{count} track{}",
+                                                                        if count == 1 { "" } else { "s" },
+                                                                    )}
+                                                                </span>
+                                                                <button
+                                                                    class="chip"
+                                                                    on:click=move |_| {
+                                                                        set_draft.set(rename_name.clone());
+                                                                        set_renaming.set(Some(id));
+                                                                    }
+                                                                >
+                                                                    "Rename"
+                                                                </button>
+                                                                <button
+                                                                    class="chip"
+                                                                    on:click=move |_| {
+                                                                        if !confirm(
+                                                                            &format!(
+                                                                                "Delete the playlist “{}”? This cannot be undone.",
+                                                                                name,
+                                                                            ),
+                                                                        ) {
+                                                                            return;
+                                                                        }
+                                                                        leptos::task::spawn_local(async move {
+                                                                            match api::delete_playlist(id).await {
+                                                                                Ok(()) => set_reload.update(|n| *n += 1),
+                                                                                Err(e) => notify(humanize(e)),
+                                                                            }
+                                                                        });
+                                                                    }
+                                                                >
+                                                                    "Delete"
+                                                                </button>
+                                                            }
+                                                                .into_any()
+                                                        }
+                                                    }}
+                                                </li>
+                                            }
+                                        })
+                                        .collect_view()}
+                                </ul>
+                            }
+                                .into_any()
+                        }}
+                    </section>
+
+                    <section>
+                        <h2>"Saved albums"</h2>
+                        {if library.albums.is_empty() {
+                            view! {
+                                <p class="muted">
+                                    "Nothing saved yet — press Save next to an album on "<a href="/">"Browse"</a>"."
+                                </p>
+                            }
+                                .into_any()
+                        } else {
+                            view! {
+                                <ul class="row-list">
+                                    {library
+                                        .albums
+                                        .into_iter()
+                                        .map(|album| {
+                                            let id = album.id;
+                                            view! {
+                                                <li class="row">
+                                                    <span class="track-title">{album.title}</span>
+                                                    <span class="track-meta">
+                                                        {album.artist}" · "{album.released_year}
+                                                    </span>
+                                                    <button
+                                                        class="chip"
+                                                        on:click=move |_| {
+                                                            leptos::task::spawn_local(async move {
+                                                                match api::set_album_saved(id, false).await {
+                                                                    Ok(()) => set_reload.update(|n| *n += 1),
+                                                                    Err(e) => notify(humanize(e)),
+                                                                }
+                                                            });
+                                                        }
+                                                    >
+                                                        "Unsave"
+                                                    </button>
+                                                </li>
+                                            }
+                                        })
+                                        .collect_view()}
+                                </ul>
+                            }
+                                .into_any()
+                        }}
+                    </section>
+                }
+                    .into_any()
+            }
+            Some(Err(e)) => failure(e).into_any(),
+            None => ().into_any(),
+        }}
+        </Suspense>
+    }
+}
+
+#[component]
+fn LikedPage() -> impl IntoView {
+    let player = expect_context::<Player>();
+    let liked = Resource::new(|| (), |_| api::liked_tracks());
+    let tracks = RwSignal::new(Vec::<Track>::new());
+
+    Effect::new(move |_| {
+        if let Some(Ok(Some(list))) = liked.get() {
+            tracks.set(list);
+        }
+    });
+
+    view! {
+        <Title text="Liked songs · spotify_rust"/>
+        <h1>"Liked songs"</h1>
+        <p class="muted">
+            <a href="/library">"Back to your library"</a>
+        </p>
+
+        <Suspense fallback=loading>
+            {move || match liked.get() {
+                Some(Ok(None)) => {
+                    view! {
+                        <p class="muted">
+                            "Sign in to like songs. "<a href="/login">"Sign in"</a>
+                        </p>
+                    }
+                        .into_any()
+                }
+                Some(Ok(Some(_))) => {
+                    let current = tracks.get();
+                    if current.is_empty() {
+                        return view! {
+                            <p class="muted">
+                                "Nothing liked yet — press ♥ on any track."
+                            </p>
+                        }
+                            .into_any();
+                    }
+                    let queue = current.clone();
+                    view! {
+                        <p>
+                            <button
+                                class="button"
+                                on:click=move |_| player.play_list(current.clone(), 0)
+                            >
+                                "Play all"
+                            </button>
+                        </p>
+                        <ol class="tracks">
+                            {queue
+                                .into_iter()
+                                .enumerate()
+                                .map(|(index, track)| {
+                                    let id = track.id;
+                                    let all = tracks.get_untracked();
+                                    view! {
+                                        <li>
+                                            <button
+                                                class=move || {
+                                                    if player.is_current(id) { "track-row playing" } else { "track-row" }
+                                                }
+                                                on:click=move |_| player.play_list(all.clone(), index)
+                                            >
+                                                <span class="track-title">{track.title}</span>
+                                                <span class="track-meta">
+                                                    {track.artist}" — "{track.album}
+                                                </span>
+                                                <span class="track-time">{clock(track.duration_ms)}</span>
+                                            </button>
+                                            <button
+                                                class="icon heart on"
+                                                title="Remove from liked songs"
+                                                on:click=move |_| {
+                                                    tracks.update(|list| list.retain(|t| t.id != id));
+                                                    leptos::task::spawn_local(async move {
+                                                        if let Err(e) = api::set_liked(id, false).await {
+                                                            notify(humanize(e));
+                                                        }
+                                                    });
+                                                }
+                                            >
+                                                "♥"
+                                            </button>
+                                        </li>
+                                    }
+                                })
+                                .collect_view()}
+                        </ol>
+                    }
+                        .into_any()
+                }
+                Some(Err(e)) => failure(e).into_any(),
+                None => ().into_any(),
+            }}
+        </Suspense>
+    }
+}
+
+#[component]
+fn PlaylistPage() -> impl IntoView {
+    let player = expect_context::<Player>();
+    let params = use_params_map();
+    let playlist_id = move || {
+        params
+            .with(|params| params.get("id"))
+            .and_then(|id| Uuid::parse_str(&id).ok())
+    };
+
+    let (reload, set_reload) = signal(0u32);
+    let detail = Resource::new(
+        move || (playlist_id(), reload.get()),
+        |(id, _)| async move {
+            match id {
+                Some(id) => api::playlist(id).await,
+                None => Ok(None),
+            }
+        },
+    );
+
+    // Local copy for drag reordering; the server is told the final order.
+    let tracks = RwSignal::new(Vec::<Track>::new());
+    let drag_from = RwSignal::new(None::<usize>);
+
+    Effect::new(move |_| {
+        if let Some(Ok(Some(detail))) = detail.get() {
+            tracks.set(detail.tracks);
+        }
+    });
+
+    let (query, set_query) = signal(String::new());
+    let results = Resource::new(move || query.get(), api::search_tracks);
+
+    view! {
+        <Title text="Playlist · spotify_rust"/>
+        <Suspense fallback=loading>
+            {move || match detail.get() {
+                Some(Ok(None)) => {
+                    view! { <p class="muted">"Playlist not found — it may belong to someone else."</p> }
+                        .into_any()
+                }
+                Some(Ok(Some(detail))) => {
+                    view! {
+                        <h1>{detail.title}</h1>
+                        <p>
+                            <button
+                                class="button"
+                                disabled=tracks.with(|t| t.is_empty())
+                                on:click=move |_| {
+                                    let list = tracks.get_untracked();
+                                    if !list.is_empty() {
+                                        player.play_list(list, 0);
+                                    }
+                                }
+                            >
+                                "Play"
+                            </button>
+                        </p>
+
+                        {move || {
+                            let list = tracks.get();
+                            if list.is_empty() {
+                                return view! {
+                                    <p class="muted">"Empty. Search below to add tracks."</p>
+                                }
+                                    .into_any();
+                            }
+                            view! {
+                                <p class="hint">"Drag a row to reorder."</p>
+                                <ol class="tracks">
+                                    {list
+                                        .into_iter()
+                                        .enumerate()
+                                        .map(|(index, track)| {
+                                            let id = track.id;
+                                            let all = tracks.get_untracked();
+                                            view! {
+                                                <li
+                                                    class="draggable"
+                                                    draggable="true"
+                                                    on:dragstart=move |_| drag_from.set(Some(index))
+                                                    on:dragover=move |ev| ev.prevent_default()
+                                                    on:drop=move |ev| {
+                                                        ev.prevent_default();
+                                                        let Some(from) = drag_from.get_untracked() else {
+                                                            return;
+                                                        };
+                                                        let Some(playlist) = playlist_id() else {
+                                                            return;
+                                                        };
+                                                        tracks.update(|list| move_item(list, from, index));
+                                                        drag_from.set(None);
+                                                        let order = tracks
+                                                            .with_untracked(|list| {
+                                                                list.iter().map(|track| track.id).collect::<Vec<_>>()
+                                                            });
+                                                        leptos::task::spawn_local(async move {
+                                                            if let Err(e) = api::reorder_playlist(playlist, order).await {
+                                                                notify(humanize(e));
+                                                                set_reload.update(|n| *n += 1);
+                                                            }
+                                                        });
+                                                    }
+                                                >
+                                                    <span class="grip" title="Drag to reorder">"⠿"</span>
+                                                    <button
+                                                        class=move || {
+                                                            if player.is_current(id) { "track-row playing" } else { "track-row" }
+                                                        }
+                                                        on:click=move |_| player.play_list(all.clone(), index)
+                                                    >
+                                                        <span class="track-title">{track.title}</span>
+                                                        <span class="track-meta">
+                                                            {track.artist}" — "{track.album}
+                                                        </span>
+                                                        <span class="track-time">{clock(track.duration_ms)}</span>
+                                                    </button>
+                                                    <button
+                                                        class="icon"
+                                                        title="Remove from playlist"
+                                                        on:click=move |_| {
+                                                            let Some(playlist) = playlist_id() else {
+                                                                return;
+                                                            };
+                                                            tracks.update(|list| list.retain(|t| t.id != id));
+                                                            leptos::task::spawn_local(async move {
+                                                                if let Err(e) = api::remove_from_playlist(playlist, id).await {
+                                                                    notify(humanize(e));
+                                                                    set_reload.update(|n| *n += 1);
+                                                                }
+                                                            });
+                                                        }
+                                                    >
+                                                        "✕"
+                                                    </button>
+                                                </li>
+                                            }
+                                        })
+                                        .collect_view()}
+                                </ol>
+                            }
+                                .into_any()
+                        }}
+
+                        <section>
+                            <h2>"Add tracks"</h2>
+                            <input
+                                class="search-input"
+                                type="search"
+                                placeholder="Search the catalog"
+                                prop:value=move || query.get()
+                                on:input=move |ev| set_query.set(event_target_value(&ev))
+                            />
+                            {move || {
+                                if query.get().trim().is_empty() {
+                                    return ().into_any();
+                                }
+                                match results.get() {
+                                    Some(Ok(list)) if list.is_empty() => {
+                                        view! { <p class="muted">"No matches."</p> }.into_any()
+                                    }
+                                    Some(Ok(list)) => {
+                                        view! {
+                                            <ul class="row-list">
+                                                {list
+                                                    .into_iter()
+                                                    .map(|track| {
+                                                        let track_id = track.id;
+                                                        view! {
+                                                            <li class="row">
+                                                                <span class="track-title">{track.title}</span>
+                                                                <span class="track-meta">
+                                                                    {track.artist}" — "{track.album}
+                                                                </span>
+                                                                <button
+                                                                    class="chip"
+                                                                    on:click=move |_| {
+                                                                        let Some(playlist) = playlist_id() else {
+                                                                            return;
+                                                                        };
+                                                                        leptos::task::spawn_local(async move {
+                                                                            match api::add_to_playlist(playlist, track_id).await {
+                                                                                Ok(_) => set_reload.update(|n| *n += 1),
+                                                                                Err(e) => notify(humanize(e)),
+                                                                            }
+                                                                        });
+                                                                    }
+                                                                >
+                                                                    "Add"
+                                                                </button>
+                                                            </li>
+                                                        }
+                                                    })
+                                                    .collect_view()}
+                                            </ul>
+                                        }
+                                            .into_any()
+                                    }
+                                    Some(Err(e)) => failure(e).into_any(),
+                                    None => ().into_any(),
+                                }
+                            }}
+                        </section>
+                    }
+                        .into_any()
+                }
+                Some(Err(e)) => failure(e).into_any(),
+                None => ().into_any(),
+            }}
+        </Suspense>
+    }
+}
+
+/// `window.confirm` on the client; the server never asks.
+#[cfg(feature = "hydrate")]
+fn confirm(message: &str) -> bool {
+    web_sys::window()
+        .and_then(|window| window.confirm_with_message(message).ok())
+        .unwrap_or(false)
+}
+
+#[cfg(not(feature = "hydrate"))]
+fn confirm(_message: &str) -> bool {
+    false
 }
 
 #[component]
@@ -360,5 +1035,31 @@ fn AccountPage() -> impl IntoView {
                 None => ().into_any(),
             }}
         </Suspense>
+    }
+}
+
+/// Moves one row to another index; out-of-range pairs are ignored.
+fn move_item<T>(list: &mut Vec<T>, from: usize, to: usize) {
+    if from < list.len() && to < list.len() {
+        let moved = list.remove(from);
+        list.insert(to, moved);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::move_item;
+
+    #[test]
+    fn move_item_reorders_in_place() {
+        let mut list = vec!["a", "b", "c", "d"];
+        move_item(&mut list, 0, 2);
+        assert_eq!(list, vec!["b", "c", "a", "d"]);
+        move_item(&mut list, 3, 0);
+        assert_eq!(list, vec!["d", "b", "c", "a"]);
+        // ignored, not a panic
+        move_item(&mut list, 9, 0);
+        move_item(&mut list, 0, 9);
+        assert_eq!(list, vec!["d", "b", "c", "a"]);
     }
 }

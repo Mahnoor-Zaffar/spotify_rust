@@ -1,9 +1,10 @@
 //! Server functions: the only RPC surface between the WASM client and the
 //! server. Each one runs inline during SSR and over `POST /api` in the browser.
 
-use crate::models::{Album, CurrentUser, Track};
+// `library`, `playlist` and `personal` generate structs of those names, so the
+// model types stay path-qualified here.
+use crate::models::{Album, CurrentUser, PlaylistDetail, Track};
 use leptos::prelude::*;
-#[cfg(feature = "ssr")]
 use uuid::Uuid;
 
 #[cfg(feature = "ssr")]
@@ -105,19 +106,178 @@ pub async fn logout() -> Result<(), ServerFnError> {
 #[server]
 pub async fn session_user() -> Result<Option<CurrentUser>, ServerFnError> {
     let state = expect_context::<crate::state::AppState>();
-    let headers = leptos_axum::extract::<axum::http::HeaderMap>().await?;
-
-    let Some(token) = crate::auth::session_cookie(&headers) else {
-        return Ok(None);
-    };
-    let Some(id) = crate::auth::user_from_token(token, &state.jwt_secret, crate::auth::now_secs())
-    else {
+    let Some(id) = current_user(&state).await else {
         return Ok(None);
     };
 
     crate::queries::user_by_id(&state.db, id)
         .await
         .map_err(|e| ServerFnError::new(e.to_string()))
+}
+
+#[server]
+pub async fn library() -> Result<Option<crate::models::Library>, ServerFnError> {
+    let state = expect_context::<crate::state::AppState>();
+    let Some(user) = current_user(&state).await else {
+        return Ok(None);
+    };
+
+    let playlists = db(crate::queries::playlists(&state.db, user)).await?;
+    let albums = db(crate::queries::saved_albums(&state.db, user)).await?;
+    Ok(Some(crate::models::Library { playlists, albums }))
+}
+
+#[server]
+pub async fn playlist(id: Uuid) -> Result<Option<PlaylistDetail>, ServerFnError> {
+    let state = expect_context::<crate::state::AppState>();
+    let Some(user) = current_user(&state).await else {
+        return Ok(None);
+    };
+
+    db(crate::queries::playlist(&state.db, user, id)).await
+}
+
+#[server]
+pub async fn liked_tracks() -> Result<Option<Vec<Track>>, ServerFnError> {
+    let state = expect_context::<crate::state::AppState>();
+    let Some(user) = current_user(&state).await else {
+        return Ok(None);
+    };
+
+    db(crate::queries::liked_tracks(&state.db, user))
+        .await
+        .map(Some)
+}
+
+/// Likes and saved albums for the signed-in user, empty when signed out.
+#[server]
+pub async fn personal() -> Result<crate::models::Personal, ServerFnError> {
+    let state = expect_context::<crate::state::AppState>();
+    let Some(user) = current_user(&state).await else {
+        return Ok(crate::models::Personal::default());
+    };
+
+    Ok(crate::models::Personal {
+        liked: db(crate::queries::liked_ids(&state.db, user)).await?,
+        saved_albums: db(crate::queries::saved_album_ids(&state.db, user)).await?,
+    })
+}
+
+#[server]
+pub async fn create_playlist(title: String) -> Result<crate::models::Playlist, ServerFnError> {
+    let title = clean_title(&title)?;
+    let state = expect_context::<crate::state::AppState>();
+    let user = require_user(&state).await?;
+
+    db(crate::queries::create_playlist(&state.db, user, &title)).await
+}
+
+#[server]
+pub async fn rename_playlist(id: Uuid, title: String) -> Result<(), ServerFnError> {
+    let title = clean_title(&title)?;
+    let state = expect_context::<crate::state::AppState>();
+    let user = require_user(&state).await?;
+
+    let ok = db(crate::queries::rename_playlist(&state.db, user, id, &title)).await?;
+    if ok {
+        Ok(())
+    } else {
+        Err(ServerFnError::new("Playlist not found."))
+    }
+}
+
+#[server]
+pub async fn delete_playlist(id: Uuid) -> Result<(), ServerFnError> {
+    let state = expect_context::<crate::state::AppState>();
+    let user = require_user(&state).await?;
+    db(crate::queries::delete_playlist(&state.db, user, id)).await?;
+    Ok(())
+}
+
+#[server]
+pub async fn add_to_playlist(playlist: Uuid, track: Uuid) -> Result<(), ServerFnError> {
+    let state = expect_context::<crate::state::AppState>();
+    let user = require_user(&state).await?;
+    db(crate::queries::add_to_playlist(
+        &state.db, user, playlist, track,
+    ))
+    .await?;
+    Ok(())
+}
+
+#[server]
+pub async fn remove_from_playlist(playlist: Uuid, track: Uuid) -> Result<(), ServerFnError> {
+    let state = expect_context::<crate::state::AppState>();
+    let user = require_user(&state).await?;
+    db(crate::queries::remove_from_playlist(
+        &state.db, user, playlist, track,
+    ))
+    .await?;
+    Ok(())
+}
+
+// JSON input: url-encoding cannot carry a `Vec<Uuid>`.
+#[server(input = leptos::server_fn::codec::Json)]
+pub async fn reorder_playlist(playlist: Uuid, tracks: Vec<Uuid>) -> Result<(), ServerFnError> {
+    let state = expect_context::<crate::state::AppState>();
+    let user = require_user(&state).await?;
+    db(crate::queries::reorder_playlist(
+        &state.db, user, playlist, &tracks,
+    ))
+    .await
+}
+
+#[server]
+pub async fn set_liked(track: Uuid, liked: bool) -> Result<(), ServerFnError> {
+    let state = expect_context::<crate::state::AppState>();
+    let user = require_user(&state).await?;
+    db(crate::queries::set_liked(&state.db, user, track, liked)).await
+}
+
+#[server]
+pub async fn set_album_saved(album: Uuid, saved: bool) -> Result<(), ServerFnError> {
+    let state = expect_context::<crate::state::AppState>();
+    let user = require_user(&state).await?;
+    db(crate::queries::set_album_saved(
+        &state.db, user, album, saved,
+    ))
+    .await
+}
+
+#[cfg(feature = "ssr")]
+/// The caller's id, when the session cookie is present and valid.
+async fn current_user(state: &crate::state::AppState) -> Option<Uuid> {
+    let headers = leptos_axum::extract::<axum::http::HeaderMap>().await.ok()?;
+    let token = crate::auth::session_cookie(&headers)?;
+    crate::auth::user_from_token(token, &state.jwt_secret, crate::auth::now_secs())
+}
+
+#[cfg(feature = "ssr")]
+async fn require_user(state: &crate::state::AppState) -> Result<Uuid, ServerFnError> {
+    current_user(state)
+        .await
+        .ok_or_else(|| ServerFnError::new("Sign in to use your library."))
+}
+
+#[cfg(feature = "ssr")]
+async fn db<T>(
+    query: impl std::future::Future<Output = Result<T, sqlx::Error>>,
+) -> Result<T, ServerFnError> {
+    query.await.map_err(|e| ServerFnError::new(e.to_string()))
+}
+
+#[cfg(feature = "ssr")]
+fn clean_title(title: &str) -> Result<String, ServerFnError> {
+    let title = title.trim();
+    if title.is_empty() {
+        return Err(ServerFnError::new("Give the playlist a name."));
+    }
+    if title.chars().count() > 120 {
+        return Err(ServerFnError::new(
+            "Playlist names are limited to 120 characters.",
+        ));
+    }
+    Ok(title.to_string())
 }
 
 #[cfg(feature = "ssr")]

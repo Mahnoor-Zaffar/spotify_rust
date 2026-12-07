@@ -37,7 +37,7 @@ src/storage.rs      RustFS/S3 client + placeholder audio seeding (ssr only)
 src/stream.rs       GET /api/stream/:id — Range-aware audio proxy (ssr only)
 src/main.rs         axum server, /health, /api
 src/lib.rs          module tree + WASM hydration entry
-migrations/         schema (0001) + seed catalog (0002)
+migrations/         schema (0001), seed catalog (0002), collections (0003)
 style/main.css
 public/             static assets copied to the site root
 docker-compose.yml  Postgres + RustFS
@@ -73,4 +73,4 @@ This repo's memory lives in `docs/`, not in chat history. Update it in the same 
 
 ## Current state
 
-M3 done (2026-12-07): Range-aware `/api/stream/:id` proxying RustFS (placeholder tone seeded for every catalog track on first run), fixed player bar with queue/shuffle/repeat/volume, resume position in localStorage, and clickable track rows. 7 unit tests. Next: M4 — playlists, liked songs, saved albums.
+M4 done (2026-12-08): playlists with drag reorder, liked songs, saved albums — `/library`, `/library/liked`, `/library/playlists/:id`, hearts and Save buttons on browse. 8 unit tests. Next: M5 — artist/album/playlist pages, entity search, infinite scroll.

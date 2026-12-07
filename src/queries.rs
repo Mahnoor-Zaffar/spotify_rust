@@ -1,7 +1,7 @@
 //! Catalog and user queries. Server-only: plain runtime-checked sqlx queries, so
 //! `cargo test`/CI never needs a live database (see D-013).
 
-use crate::models::{Album, CurrentUser, Track};
+use crate::models::{Album, CurrentUser, Playlist, PlaylistDetail, Track};
 use sqlx::{PgPool, Result};
 use uuid::Uuid;
 
@@ -133,4 +133,275 @@ fn user_from_row((id, email, display_name): (Uuid, String, String)) -> CurrentUs
         email,
         display_name,
     }
+}
+
+// --- Collections (M4) -------------------------------------------------------
+// Every statement filters on `user_id`, so a foreign id behaves like a missing one.
+
+pub async fn playlists(db: &PgPool, user: Uuid) -> Result<Vec<Playlist>> {
+    let rows: Vec<(Uuid, String, i64)> = sqlx::query_as(
+        "select p.id, p.title, count(pt.track_id)
+         from playlists p
+         left join playlist_tracks pt on pt.playlist_id = p.id
+         where p.user_id = $1
+         group by p.id
+         order by p.created_at desc",
+    )
+    .bind(user)
+    .fetch_all(db)
+    .await?;
+
+    Ok(rows
+        .into_iter()
+        .map(|(id, title, track_count)| Playlist {
+            id,
+            title,
+            track_count,
+        })
+        .collect())
+}
+
+pub async fn playlist(db: &PgPool, user: Uuid, id: Uuid) -> Result<Option<PlaylistDetail>> {
+    let title: Option<(String,)> =
+        sqlx::query_as("select title from playlists where id = $1 and user_id = $2")
+            .bind(id)
+            .bind(user)
+            .fetch_optional(db)
+            .await?;
+
+    let Some((title,)) = title else {
+        return Ok(None);
+    };
+
+    let rows: Vec<(Uuid, String, String, String, i32)> = sqlx::query_as(
+        "select t.id, t.title, ar.name, al.title, t.duration_ms
+         from playlist_tracks pt
+         join tracks t on t.id = pt.track_id
+         join artists ar on ar.id = t.artist_id
+         join albums al on al.id = t.album_id
+         where pt.playlist_id = $1
+         order by pt.position",
+    )
+    .bind(id)
+    .fetch_all(db)
+    .await?;
+
+    Ok(Some(PlaylistDetail {
+        id,
+        title,
+        tracks: rows.into_iter().map(to_track).collect(),
+    }))
+}
+
+pub async fn create_playlist(db: &PgPool, user: Uuid, title: &str) -> Result<Playlist> {
+    let (id,): (Uuid,) =
+        sqlx::query_as("insert into playlists (user_id, title) values ($1, $2) returning id")
+            .bind(user)
+            .bind(title)
+            .fetch_one(db)
+            .await?;
+
+    Ok(Playlist {
+        id,
+        title: title.to_string(),
+        track_count: 0,
+    })
+}
+
+/// `false` when the playlist is not the caller's.
+pub async fn rename_playlist(db: &PgPool, user: Uuid, id: Uuid, title: &str) -> Result<bool> {
+    let done = sqlx::query("update playlists set title = $3 where id = $1 and user_id = $2")
+        .bind(id)
+        .bind(user)
+        .bind(title)
+        .execute(db)
+        .await?
+        .rows_affected();
+
+    Ok(done > 0)
+}
+
+pub async fn delete_playlist(db: &PgPool, user: Uuid, id: Uuid) -> Result<bool> {
+    let done = sqlx::query("delete from playlists where id = $1 and user_id = $2")
+        .bind(id)
+        .bind(user)
+        .execute(db)
+        .await?
+        .rows_affected();
+
+    Ok(done > 0)
+}
+
+/// Appends at the end; a track already in the playlist stays where it is.
+pub async fn add_to_playlist(db: &PgPool, user: Uuid, playlist: Uuid, track: Uuid) -> Result<bool> {
+    let done = sqlx::query(
+        "insert into playlist_tracks (playlist_id, track_id, position)
+         select p.id, $3, coalesce(
+             (select max(pt.position) + 1 from playlist_tracks pt where pt.playlist_id = p.id), 0)
+         from playlists p
+         where p.id = $1 and p.user_id = $2 and exists (select 1 from tracks where id = $3)
+         on conflict do nothing",
+    )
+    .bind(playlist)
+    .bind(user)
+    .bind(track)
+    .execute(db)
+    .await?
+    .rows_affected();
+
+    Ok(done > 0)
+}
+
+pub async fn remove_from_playlist(
+    db: &PgPool,
+    user: Uuid,
+    playlist: Uuid,
+    track: Uuid,
+) -> Result<bool> {
+    let done = sqlx::query(
+        "delete from playlist_tracks pt
+         using playlists p
+         where pt.playlist_id = $1 and pt.track_id = $3
+           and p.id = pt.playlist_id and p.user_id = $2",
+    )
+    .bind(playlist)
+    .bind(user)
+    .bind(track)
+    .execute(db)
+    .await?
+    .rows_affected();
+
+    Ok(done > 0)
+}
+
+/// Rewrites `position` to the client's order, which is what a drag produces.
+pub async fn reorder_playlist(
+    db: &PgPool,
+    user: Uuid,
+    playlist: Uuid,
+    order: &[Uuid],
+) -> Result<()> {
+    let owned: Option<(Uuid,)> =
+        sqlx::query_as("select id from playlists where id = $1 and user_id = $2")
+            .bind(playlist)
+            .bind(user)
+            .fetch_optional(db)
+            .await?;
+
+    if owned.is_none() {
+        return Ok(());
+    }
+
+    let mut tx = db.begin().await?;
+    for (position, track) in order.iter().enumerate() {
+        sqlx::query(
+            "update playlist_tracks set position = $3
+             where playlist_id = $1 and track_id = $2",
+        )
+        .bind(playlist)
+        .bind(track)
+        .bind(position as i32)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await
+}
+
+pub async fn liked_tracks(db: &PgPool, user: Uuid) -> Result<Vec<Track>> {
+    let rows: Vec<(Uuid, String, String, String, i32)> = sqlx::query_as(
+        "select t.id, t.title, ar.name, al.title, t.duration_ms
+         from liked_tracks l
+         join tracks t on t.id = l.track_id
+         join artists ar on ar.id = t.artist_id
+         join albums al on al.id = t.album_id
+         where l.user_id = $1
+         order by l.liked_at desc",
+    )
+    .bind(user)
+    .fetch_all(db)
+    .await?;
+
+    Ok(rows.into_iter().map(to_track).collect())
+}
+
+pub async fn liked_ids(db: &PgPool, user: Uuid) -> Result<Vec<Uuid>> {
+    let rows: Vec<(Uuid,)> = sqlx::query_as("select track_id from liked_tracks where user_id = $1")
+        .bind(user)
+        .fetch_all(db)
+        .await?;
+
+    Ok(rows.into_iter().map(|(id,)| id).collect())
+}
+
+pub async fn set_liked(db: &PgPool, user: Uuid, track: Uuid, liked: bool) -> Result<()> {
+    if liked {
+        sqlx::query(
+            "insert into liked_tracks (user_id, track_id) values ($1, $2)
+             on conflict do nothing",
+        )
+        .bind(user)
+        .bind(track)
+        .execute(db)
+        .await?;
+    } else {
+        sqlx::query("delete from liked_tracks where user_id = $1 and track_id = $2")
+            .bind(user)
+            .bind(track)
+            .execute(db)
+            .await?;
+    }
+    Ok(())
+}
+
+pub async fn saved_albums(db: &PgPool, user: Uuid) -> Result<Vec<Album>> {
+    let rows: Vec<(Uuid, String, String, i32)> = sqlx::query_as(
+        "select al.id, al.title, ar.name, al.released_year
+         from saved_albums s
+         join albums al on al.id = s.album_id
+         join artists ar on ar.id = al.artist_id
+         where s.user_id = $1
+         order by s.saved_at desc",
+    )
+    .bind(user)
+    .fetch_all(db)
+    .await?;
+
+    Ok(rows
+        .into_iter()
+        .map(|(id, title, artist, released_year)| Album {
+            id,
+            title,
+            artist,
+            released_year,
+        })
+        .collect())
+}
+
+pub async fn saved_album_ids(db: &PgPool, user: Uuid) -> Result<Vec<Uuid>> {
+    let rows: Vec<(Uuid,)> = sqlx::query_as("select album_id from saved_albums where user_id = $1")
+        .bind(user)
+        .fetch_all(db)
+        .await?;
+
+    Ok(rows.into_iter().map(|(id,)| id).collect())
+}
+
+pub async fn set_album_saved(db: &PgPool, user: Uuid, album: Uuid, saved: bool) -> Result<()> {
+    if saved {
+        sqlx::query(
+            "insert into saved_albums (user_id, album_id) values ($1, $2)
+             on conflict do nothing",
+        )
+        .bind(user)
+        .bind(album)
+        .execute(db)
+        .await?;
+    } else {
+        sqlx::query("delete from saved_albums where user_id = $1 and album_id = $2")
+            .bind(user)
+            .bind(album)
+            .execute(db)
+            .await?;
+    }
+    Ok(())
 }

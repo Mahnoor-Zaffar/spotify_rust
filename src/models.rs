@@ -28,6 +28,35 @@ pub struct CurrentUser {
     pub display_name: String,
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Playlist {
+    pub id: Uuid,
+    pub title: String,
+    pub track_count: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PlaylistDetail {
+    pub id: Uuid,
+    pub title: String,
+    pub tracks: Vec<Track>,
+}
+
+/// Everything the library page needs in one round trip.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Library {
+    pub playlists: Vec<Playlist>,
+    pub albums: Vec<Album>,
+}
+
+/// Ids only: the browse/search pages already hold the entities and just need the
+/// "is this mine" flags.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Personal {
+    pub liked: Vec<Uuid>,
+    pub saved_albums: Vec<Uuid>,
+}
+
 /// `3:45` — the player bar reuses this in M3.
 pub fn clock(ms: i32) -> String {
     let secs = ms / 1000;

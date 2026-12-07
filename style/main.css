@@ -107,12 +107,19 @@ a:hover {
 }
 
 .albums li {
-    grid-template-columns: 1fr auto;
+    grid-template-columns: 1fr auto auto;
     border-bottom: 1px solid var(--line);
 }
 
 .tracks li {
+    display: flex;
+    align-items: center;
+    gap: 4px;
     padding: 0;
+}
+
+.track-row {
+    flex: 1;
 }
 
 .track-row {
@@ -384,4 +391,85 @@ input[type="range"] {
     .extras {
         grid-column: 1 / -1;
     }
+}
+
+/* Collections: library rows, hearts, drag reorder, notices. */
+.notice {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    padding: 8px 16px;
+    font-size: 0.9rem;
+    background: #3a2020;
+    color: #ffd7d7;
+}
+
+.notice button {
+    padding: 0;
+    font-size: 0.85rem;
+    color: inherit;
+    background: none;
+    text-decoration: underline;
+}
+
+.row-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 12px;
+    border-radius: 6px;
+}
+
+.row:hover {
+    background: var(--panel);
+}
+
+.row .rename {
+    width: 100%;
+    padding: 8px 10px;
+    color: var(--fg);
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+}
+
+.auth.inline {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+    max-width: 480px;
+    margin-bottom: 1rem;
+}
+
+.icon.heart {
+    width: 30px;
+    color: var(--muted);
+}
+
+.icon.heart.on {
+    color: var(--accent);
+}
+
+.grip {
+    padding: 0 2px;
+    color: var(--muted);
+    cursor: grab;
+    user-select: none;
+}
+
+.draggable:active .grip {
+    cursor: grabbing;
+}
+
+.hint {
+    margin: 0 0 0.5rem;
+    font-size: 0.85rem;
+    color: var(--muted);
 }
