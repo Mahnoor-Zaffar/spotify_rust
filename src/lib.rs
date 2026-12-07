@@ -1,6 +1,7 @@
 pub mod api;
 pub mod app;
 pub mod models;
+pub mod player;
 
 #[cfg(feature = "ssr")]
 pub mod auth;
@@ -8,6 +9,10 @@ pub mod auth;
 pub mod queries;
 #[cfg(feature = "ssr")]
 pub mod state;
+#[cfg(feature = "ssr")]
+pub mod storage;
+#[cfg(feature = "ssr")]
+pub mod stream;
 
 #[cfg(feature = "hydrate")]
 #[wasm_bindgen::prelude::wasm_bindgen]

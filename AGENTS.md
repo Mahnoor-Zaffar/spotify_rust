@@ -29,9 +29,12 @@ Cargo.toml          workspace root + app package
 src/app.rs          Leptos UI + routes
 src/api.rs          #[server] functions: catalog, auth, session
 src/models.rs       DTOs shared by the server and the WASM client
+src/player.rs       playback state + player bar (client; queue, transport, resume)
 src/auth.rs         argon2 hashing + session JWT/cookie (ssr only)
 src/queries.rs      sqlx catalog and user queries (ssr only)
-src/state.rs        AppState: pool, JWT secret, Leptos options (ssr only)
+src/state.rs        AppState: pool, JWT secret, storage, Leptos options (ssr only)
+src/storage.rs      RustFS/S3 client + placeholder audio seeding (ssr only)
+src/stream.rs       GET /api/stream/:id — Range-aware audio proxy (ssr only)
 src/main.rs         axum server, /health, /api
 src/lib.rs          module tree + WASM hydration entry
 migrations/         schema (0001) + seed catalog (0002)
@@ -70,4 +73,4 @@ This repo's memory lives in `docs/`, not in chat history. Update it in the same 
 
 ## Current state
 
-M2 done (2026-12-06): Postgres schema + seed catalog (52 tracks), browse and search pages, signup/login/logout with an HttpOnly JWT session, `/me`, 4 unit tests. Next: M3 — playback.
+M3 done (2026-12-07): Range-aware `/api/stream/:id` proxying RustFS (placeholder tone seeded for every catalog track on first run), fixed player bar with queue/shuffle/repeat/volume, resume position in localStorage, and clickable track rows. 7 unit tests. Next: M4 — playlists, liked songs, saved albums.

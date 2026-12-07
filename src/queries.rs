@@ -117,6 +117,16 @@ pub async fn user_by_id(db: &PgPool, id: Uuid) -> Result<Option<CurrentUser>> {
     Ok(row.map(user_from_row))
 }
 
+/// The RustFS object key for playback. `None` when the track does not exist.
+pub async fn track_audio(db: &PgPool, id: Uuid) -> Result<Option<String>> {
+    let row: Option<(String,)> = sqlx::query_as("select audio_key from tracks where id = $1")
+        .bind(id)
+        .fetch_optional(db)
+        .await?;
+
+    Ok(row.map(|(key,)| key))
+}
+
 fn user_from_row((id, email, display_name): (Uuid, String, String)) -> CurrentUser {
     CurrentUser {
         id,

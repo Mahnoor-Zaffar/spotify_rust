@@ -96,3 +96,27 @@ supersedes the split timing in D-011 · 2026-12-06
 Server code lives in `src/{auth,queries,state}.rs` gated on `ssr`; `src/{api,app,models}.rs` compile for both targets.
 Why: `crates/*` would add four manifests and cross-crate `cfg` plumbing with no consumer yet; the `ssr` gate already keeps sqlx/argon2 out of the WASM build.
 Rejected: splitting now (churn now, same work later).
+
+## D-016 — Player state lives on the client, server only streams bytes
+accepted · 2026-12-06
+`src/player.rs` holds queue, index, transport, shuffle/repeat, volume and the
+resume playhead in Leptos signals; the server exposes only `GET /api/stream/:id`.
+Resume position, volume and shuffle/repeat persist in `localStorage`.
+Why: playback is a UI concern; a server-side queue would need a session store and
+reconciliation for zero benefit until multi-device sync (M6+).
+Rejected: server-owned playback session (extra table, extra round trips, breaks
+offline reload), websocket sync between tabs.
+Revisit: when playback must continue across devices or tabs.
+
+## D-017 — Stream by proxy with a seeded placeholder tone
+accepted · 2026-12-06
+`/api/stream/:id` looks up `tracks.audio_key`, asks RustFS for the object and
+replays the `Range` header, answering `206` + `Content-Range` (see `src/stream.rs`).
+Startup uploads a 20 s WAV tone (`src/storage.rs::tone_wav`) for any seeded track
+with no object, so a fresh `docker compose up -d` is immediately playable.
+Why: proxying keeps the object store private and makes the app the place where
+listening rights are decided (not enforced yet: the M3 catalog is public).
+Rejected: presigned/S3 URLs directly from `<audio>` (no authz hook, CORS setup), shipping
+real audio in git.
+`shortcut:` placeholder audio is a tone at a fraction of the listed duration —
+replace with real uploads (or HLS) when licensed audio exists.

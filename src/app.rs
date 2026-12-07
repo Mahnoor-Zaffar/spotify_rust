@@ -1,5 +1,6 @@
 use crate::api;
 use crate::models::{clock, Track};
+use crate::player::{Player, PlayerBar};
 use leptos::prelude::*;
 use leptos_meta::{provide_meta_context, MetaTags, Stylesheet, Title};
 use leptos_router::components::{Route, Router, Routes, A};
@@ -27,6 +28,7 @@ pub fn shell(options: LeptosOptions) -> impl IntoView {
 #[component]
 pub fn App() -> impl IntoView {
     provide_meta_context();
+    provide_context(Player::new());
 
     view! {
         <Stylesheet id="leptos" href="/pkg/spotify_rust.css"/>
@@ -52,6 +54,7 @@ pub fn App() -> impl IntoView {
                     <Route path=StaticSegment("me") view=AccountPage/>
                 </Routes>
             </main>
+            <PlayerBar/>
         </Router>
     }
 }
@@ -74,18 +77,31 @@ fn humanize(error: ServerFnError) -> String {
 }
 
 fn track_list(tracks: Vec<Track>) -> impl IntoView {
+    let player = expect_context::<Player>();
+    let queue = tracks.clone();
+
     view! {
         <ol class="tracks">
             {tracks
                 .into_iter()
-                .map(|track| {
+                .enumerate()
+                .map(|(index, track)| {
+                    let id = track.id;
+                    let queue = queue.clone();
                     view! {
                         <li>
-                            <span class="track-title">{track.title}</span>
-                            <span class="track-meta">
-                                {track.artist}" — "{track.album}
-                            </span>
-                            <span class="track-time">{clock(track.duration_ms)}</span>
+                            <button
+                                class=move || {
+                                    if player.is_current(id) { "track-row playing" } else { "track-row" }
+                                }
+                                on:click=move |_| player.play_list(queue.clone(), index)
+                            >
+                                <span class="track-title">{track.title}</span>
+                                <span class="track-meta">
+                                    {track.artist}" — "{track.album}
+                                </span>
+                                <span class="track-time">{clock(track.duration_ms)}</span>
+                            </button>
                         </li>
                     }
                 })

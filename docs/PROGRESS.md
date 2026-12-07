@@ -8,7 +8,7 @@ Status values: `todo` · `doing` · `done` · `cut`
 |---|---|---|---|
 | M1 | Runs | workspace + cargo-leptos, compose up, `/health`, Leptos hello page, CI | done |
 | M2 | Catalog | seed ~50 tracks, browse + search, signup/login, `/me` | done |
-| M3 | Play | Range streaming, player bar (play/pause/seek/volume/queue/shuffle/repeat), resume position | todo |
+| M3 | Play | Range streaming, player bar (play/pause/seek/volume/queue/shuffle/repeat), resume position | done |
 | M4 | Collect | playlist CRUD + drag reorder, liked songs, saved albums | todo |
 | M5 | Pages | artist/album/playlist pages, entity search, infinite scroll | todo |
 | M6 | Social + recs | follow users/artists, public playlists, activity feed, Discover Weekly worker | todo |
@@ -16,12 +16,15 @@ Status values: `todo` · `doing` · `done` · `cut`
 
 ## Now
 
-M2 done. Next: M3 — play (Range streaming from RustFS, player bar, resume position).
+M3 done. Next: M4 — collect (playlist CRUD + drag reorder, liked songs, saved albums).
 
 ## Log
 
 Newest first. One line per meaningful change, naming the files or decision touched.
 
+- 2026-12-07 — M3 verified: `/api/stream/:id` answers `200` (160 KB WAV) and `206` + `Content-Range` for `bytes=0-99` / suffix ranges / past-end, `404` unknown id; browser plays, pauses, seeks, next/prev (prev restarts past 3 s, wraps at the top), volume, shuffle, repeat off/all/one, auto-advance on track end, queue panel, and resume at the saved playhead after a reload.
+- 2026-12-07 — M3 code: `src/stream.rs` (Range proxy over RustFS), `src/storage.rs` (S3 client + placeholder tone seeder, 52 objects uploaded on first run), `src/player.rs` (queue, transport, localStorage prefs/resume, player bar), clickable rows in `src/app.rs`, player CSS. See D-016 and D-017.
+- 2026-12-07 — Fixed a hydration mismatch: preferences were read from `localStorage` during SSR, so the player showed defaults while behaving otherwise. They are now applied by `Player::restore` after hydration.
 - 2026-12-06 — M2 verified: SSR browse renders 14 albums + 52 tracks from Postgres; signup/login/session/logout and search exercised over `/api/*` with a cookie jar; 4 unit tests (argon2, JWT, cookie parse, email validation) pass.
 - 2026-12-06 — M2 code: migrations `0001_init.sql` + `0002_seed_catalog.sql`, `src/{state,auth,queries,api,models}.rs`, browse/search/login/signup/account pages in `src/app.rs`. See D-013 (runtime sqlx), D-014 (session JWT), D-015 (still one crate).
 - 2026-12-06 — Postgres now publishes host port 5433: a native Postgres already owned 5432 and silently shadowed the container. Default `DATABASE_URL` follows.
