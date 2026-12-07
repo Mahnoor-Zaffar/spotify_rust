@@ -3,7 +3,9 @@
 
 // `library`, `playlist` and `personal` generate structs of those names, so the
 // model types stay path-qualified here.
-use crate::models::{Album, CurrentUser, PlaylistDetail, Track};
+// Server fn names generate structs with the same name (`artist_detail` →
+// `ArtistDetail`), so the two detail models stay path-qualified.
+use crate::models::{Album, CurrentUser, PlaylistDetail, SearchResults, Track};
 use leptos::prelude::*;
 use uuid::Uuid;
 
@@ -18,12 +20,73 @@ pub async fn albums() -> Result<Vec<Album>, ServerFnError> {
         .map_err(|e| ServerFnError::new(e.to_string()))
 }
 
+/// One page of the catalog; the browse page fetches these as it scrolls.
 #[server]
-pub async fn tracks() -> Result<Vec<Track>, ServerFnError> {
+pub async fn tracks_page(offset: i64, limit: i64) -> Result<Vec<Track>, ServerFnError> {
     let state = expect_context::<crate::state::AppState>();
-    crate::queries::tracks(&state.db)
+    crate::queries::tracks_page(&state.db, offset.max(0), limit.clamp(1, 100))
         .await
         .map_err(|e| ServerFnError::new(e.to_string()))
+}
+
+#[server]
+pub async fn artist_detail(id: Uuid) -> Result<Option<crate::models::ArtistDetail>, ServerFnError> {
+    let state = expect_context::<crate::state::AppState>();
+    let artist = crate::queries::artist(&state.db, id)
+        .await
+        .map_err(|e| ServerFnError::new(e.to_string()))?;
+    let Some(artist) = artist else {
+        return Ok(None);
+    };
+    let albums = crate::queries::albums_by_artist(&state.db, id)
+        .await
+        .map_err(|e| ServerFnError::new(e.to_string()))?;
+    let tracks = crate::queries::tracks_by_artist(&state.db, id)
+        .await
+        .map_err(|e| ServerFnError::new(e.to_string()))?;
+    Ok(Some(crate::models::ArtistDetail {
+        artist,
+        albums,
+        tracks,
+    }))
+}
+
+#[server]
+pub async fn album_detail(id: Uuid) -> Result<Option<crate::models::AlbumDetail>, ServerFnError> {
+    let state = expect_context::<crate::state::AppState>();
+    let album = crate::queries::album(&state.db, id)
+        .await
+        .map_err(|e| ServerFnError::new(e.to_string()))?;
+    let Some(album) = album else {
+        return Ok(None);
+    };
+    let tracks = crate::queries::tracks_by_album(&state.db, id)
+        .await
+        .map_err(|e| ServerFnError::new(e.to_string()))?;
+    Ok(Some(crate::models::AlbumDetail { album, tracks }))
+}
+
+/// Artists, albums and songs for one query, each capped by its query.
+#[server]
+pub async fn search(query: String) -> Result<SearchResults, ServerFnError> {
+    let query = query.trim();
+    if query.is_empty() {
+        return Ok(SearchResults::default());
+    }
+    let state = expect_context::<crate::state::AppState>();
+    let db = &state.db;
+    let fail = |e: sqlx::Error| ServerFnError::new(e.to_string());
+    Ok(SearchResults {
+        artists: crate::queries::search_artists(db, query)
+            .await
+            .map_err(fail)?,
+        albums: crate::queries::search_albums(db, query)
+            .await
+            .map_err(fail)?,
+        tracks: crate::queries::search_tracks(db, query)
+            .await
+            .map_err(fail)?,
+    })
 }
 
 #[server]

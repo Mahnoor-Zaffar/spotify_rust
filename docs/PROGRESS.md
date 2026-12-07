@@ -10,18 +10,20 @@ Status values: `todo` · `doing` · `done` · `cut`
 | M2 | Catalog | seed ~50 tracks, browse + search, signup/login, `/me` | done |
 | M3 | Play | Range streaming, player bar (play/pause/seek/volume/queue/shuffle/repeat), resume position | done |
 | M4 | Collect | playlist CRUD + drag reorder, liked songs, saved albums | done |
-| M5 | Pages | artist/album/playlist pages, entity search, infinite scroll | todo |
+| M5 | Pages | artist/album/playlist pages, entity search, infinite scroll | done |
 | M6 | Social + recs | follow users/artists, public playlists, activity feed, Discover Weekly worker | todo |
 | M7 | Polish | lyrics, shortcuts, PWA, Swagger, demo seed, README | todo |
 
 ## Now
 
-M4 done. Next: M5 — pages (artist/album/playlist pages, entity search, infinite scroll).
+M5 done. Next: M6 — social + recs (follow users/artists, public playlists, activity feed, Discover Weekly worker).
 
 ## Log
 
 Newest first. One line per meaningful change, naming the files or decision touched.
 
+- 2026-12-08 — M5 verified over curl + browser: browse renders 30 tracks, scrolling to the sentinel appends the remaining 22 and ends with "End of catalog."; album and artist pages load from `/albums/:id` and `/artists/:id` with album links, play, save chip and hearts; search returns Artists / Albums / Songs sections; signed-out pages show no hearts and refuse a like with the sign-in notice. 8 unit tests.
+- 2026-12-08 — M5 code: `Artist`/`ArtistDetail`/`AlbumDetail`/`SearchResults` in `src/models.rs` (Albums now carry `artist_id`), paged catalog + by-artist/by-album + entity search queries in `src/queries.rs`, `tracks_page`/`artist_detail`/`album_detail`/`search` server fns in `src/api.rs`, `/artists/:id` and `/albums/:id` pages, linked album/artist rows, and an IntersectionObserver sentinel on browse in `src/app.rs`. See D-019.
 - 2026-12-08 — M4 verified: create/rename/delete playlist, add via catalog search, drag reorder persisted across a reload, duplicate add ignored, like/unlike with optimistic hearts, liked page + Play all, save/unsave album, and per-user isolation (anonymous and foreign-id requests get nothing). 8 unit tests.
 - 2026-12-08 — M4 code: `migrations/0003_collections.sql`, collection queries in `src/queries.rs`, 12 server fns in `src/api.rs`, `/library`, `/library/liked`, `/library/playlists/:id` plus hearts/save buttons in `src/app.rs`. See D-018.
 - 2026-12-08 — Fixed a real hydration panic (blank page, 500 on submit): the library page read its resource outside `<Suspense>`, so the cursor-based hydrate hit `Element::cast_from(None).unwrap()`. Every resource read is now inside `Suspense` or an effect.

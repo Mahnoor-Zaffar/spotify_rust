@@ -137,3 +137,23 @@ already knows the final order).
 Also: `reorder_playlist` opts into JSON input (`#[server(input = Json)]`) because
 url-encoding cannot carry `Vec<Uuid>`; every other function stays url-encoded.
 Duplicate tracks in one playlist are ignored (`primary key (playlist_id, track_id)`).
+
+## D-019 — Offset paging for browse, entity search returns three capped lists
+accepted · 2026-12-08
+Browse fetches `tracks_page(offset, limit)` with `limit = 30` and a fixed
+`order by ar.name, al.released_year, al.title, t.track_no`, so page boundaries
+never repeat or skip rows while the catalog is static. The page keeps page 0 in
+its resource and appended pages in a signal; a sentinel `<div>` is watched by
+`IntersectionObserver` (hydrate only) and asks for the next offset while the
+scroll approaches it. SSR always renders the first page, so the page has content
+before WASM loads.
+Why: offset is the smallest thing that works on a 52-row catalog and needs no
+cursor encoding; the four-key order is what makes it safe.
+Rejected: keyset/cursor paging (more code, no benefit yet), a "Load more" button
+(works, but was explicitly not what "infinite scroll" means here).
+Search is one server fn returning `SearchResults { artists, albums, tracks }`
+with each list capped in SQL (artists/albums 10, tracks 50). Artist and album
+pages reuse the existing track/album row components rather than new markup.
+Known limits: `shortcut:` the observer is never disconnected (one per document
+load); offset paging drifts if rows are written between pages — acceptable for a
+read-only catalog, revisit when uploads land (M6+).

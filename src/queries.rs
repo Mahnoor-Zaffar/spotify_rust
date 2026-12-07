@@ -1,7 +1,7 @@
 //! Catalog and user queries. Server-only: plain runtime-checked sqlx queries, so
 //! `cargo test`/CI never needs a live database (see D-013).
 
-use crate::models::{Album, CurrentUser, Playlist, PlaylistDetail, Track};
+use crate::models::{Album, Artist, CurrentUser, Playlist, PlaylistDetail, Track};
 use sqlx::{PgPool, Result};
 use uuid::Uuid;
 
@@ -15,9 +15,21 @@ fn to_track((id, title, artist, album, duration_ms): (Uuid, String, String, Stri
     }
 }
 
+fn to_album(
+    (id, title, artist_id, artist, released_year): (Uuid, String, Uuid, String, i32),
+) -> Album {
+    Album {
+        id,
+        title,
+        artist_id,
+        artist,
+        released_year,
+    }
+}
+
 pub async fn albums(db: &PgPool) -> Result<Vec<Album>> {
-    let rows: Vec<(Uuid, String, String, i32)> = sqlx::query_as(
-        "select al.id, al.title, ar.name, al.released_year
+    let rows: Vec<(Uuid, String, Uuid, String, i32)> = sqlx::query_as(
+        "select al.id, al.title, ar.id, ar.name, al.released_year
          from albums al
          join artists ar on ar.id = al.artist_id
          order by al.title",
@@ -25,29 +37,125 @@ pub async fn albums(db: &PgPool) -> Result<Vec<Album>> {
     .fetch_all(db)
     .await?;
 
-    Ok(rows
-        .into_iter()
-        .map(|(id, title, artist, released_year)| Album {
-            id,
-            title,
-            artist,
-            released_year,
-        })
-        .collect())
+    Ok(rows.into_iter().map(to_album).collect())
 }
 
-pub async fn tracks(db: &PgPool) -> Result<Vec<Track>> {
+/// One page of the whole catalog, in a stable order so offsets do not repeat rows.
+pub async fn tracks_page(db: &PgPool, offset: i64, limit: i64) -> Result<Vec<Track>> {
     let rows: Vec<(Uuid, String, String, String, i32)> = sqlx::query_as(
         "select t.id, t.title, ar.name, al.title, t.duration_ms
          from tracks t
          join artists ar on ar.id = t.artist_id
          join albums al on al.id = t.album_id
-         order by ar.name, al.released_year, t.track_no",
+         order by ar.name, al.released_year, al.title, t.track_no
+         limit $1 offset $2",
     )
+    .bind(limit)
+    .bind(offset)
     .fetch_all(db)
     .await?;
 
     Ok(rows.into_iter().map(to_track).collect())
+}
+
+pub async fn artist(db: &PgPool, id: Uuid) -> Result<Option<Artist>> {
+    let row: Option<(Uuid, String)> = sqlx::query_as("select id, name from artists where id = $1")
+        .bind(id)
+        .fetch_optional(db)
+        .await?;
+
+    Ok(row.map(|(id, name)| Artist { id, name }))
+}
+
+pub async fn albums_by_artist(db: &PgPool, artist: Uuid) -> Result<Vec<Album>> {
+    let rows: Vec<(Uuid, String, Uuid, String, i32)> = sqlx::query_as(
+        "select al.id, al.title, ar.id, ar.name, al.released_year
+         from albums al
+         join artists ar on ar.id = al.artist_id
+         where al.artist_id = $1
+         order by al.released_year, al.title",
+    )
+    .bind(artist)
+    .fetch_all(db)
+    .await?;
+
+    Ok(rows.into_iter().map(to_album).collect())
+}
+
+pub async fn tracks_by_artist(db: &PgPool, artist: Uuid) -> Result<Vec<Track>> {
+    let rows: Vec<(Uuid, String, String, String, i32)> = sqlx::query_as(
+        "select t.id, t.title, ar.name, al.title, t.duration_ms
+         from tracks t
+         join artists ar on ar.id = t.artist_id
+         join albums al on al.id = t.album_id
+         where t.artist_id = $1
+         order by al.released_year, al.title, t.track_no",
+    )
+    .bind(artist)
+    .fetch_all(db)
+    .await?;
+
+    Ok(rows.into_iter().map(to_track).collect())
+}
+
+pub async fn album(db: &PgPool, id: Uuid) -> Result<Option<Album>> {
+    let row: Option<(Uuid, String, Uuid, String, i32)> = sqlx::query_as(
+        "select al.id, al.title, ar.id, ar.name, al.released_year
+         from albums al
+         join artists ar on ar.id = al.artist_id
+         where al.id = $1",
+    )
+    .bind(id)
+    .fetch_optional(db)
+    .await?;
+
+    Ok(row.map(to_album))
+}
+
+pub async fn tracks_by_album(db: &PgPool, album: Uuid) -> Result<Vec<Track>> {
+    let rows: Vec<(Uuid, String, String, String, i32)> = sqlx::query_as(
+        "select t.id, t.title, ar.name, al.title, t.duration_ms
+         from tracks t
+         join artists ar on ar.id = t.artist_id
+         join albums al on al.id = t.album_id
+         where t.album_id = $1
+         order by t.track_no",
+    )
+    .bind(album)
+    .fetch_all(db)
+    .await?;
+
+    Ok(rows.into_iter().map(to_track).collect())
+}
+
+pub async fn search_artists(db: &PgPool, needle: &str) -> Result<Vec<Artist>> {
+    let rows: Vec<(Uuid, String)> =
+        sqlx::query_as("select id, name from artists where name ilike $1 order by name limit 10")
+            .bind(format!("%{needle}%"))
+            .fetch_all(db)
+            .await?;
+
+    Ok(rows
+        .into_iter()
+        .map(|(id, name)| Artist { id, name })
+        .collect())
+}
+
+pub async fn search_albums(db: &PgPool, needle: &str) -> Result<Vec<Album>> {
+    let pattern = format!("%{needle}%");
+    let rows: Vec<(Uuid, String, Uuid, String, i32)> = sqlx::query_as(
+        "select al.id, al.title, ar.id, ar.name, al.released_year
+         from albums al
+         join artists ar on ar.id = al.artist_id
+         where al.title ilike $1 or ar.name ilike $1
+         order by al.title
+         limit 10",
+    )
+    .bind(pattern)
+    .fetch_all(db)
+    .await?;
+
+    Ok(rows.into_iter().map(to_album).collect())
 }
 
 pub async fn search_tracks(db: &PgPool, needle: &str) -> Result<Vec<Track>> {
@@ -354,8 +462,8 @@ pub async fn set_liked(db: &PgPool, user: Uuid, track: Uuid, liked: bool) -> Res
 }
 
 pub async fn saved_albums(db: &PgPool, user: Uuid) -> Result<Vec<Album>> {
-    let rows: Vec<(Uuid, String, String, i32)> = sqlx::query_as(
-        "select al.id, al.title, ar.name, al.released_year
+    let rows: Vec<(Uuid, String, Uuid, String, i32)> = sqlx::query_as(
+        "select al.id, al.title, ar.id, ar.name, al.released_year
          from saved_albums s
          join albums al on al.id = s.album_id
          join artists ar on ar.id = al.artist_id
@@ -366,15 +474,7 @@ pub async fn saved_albums(db: &PgPool, user: Uuid) -> Result<Vec<Album>> {
     .fetch_all(db)
     .await?;
 
-    Ok(rows
-        .into_iter()
-        .map(|(id, title, artist, released_year)| Album {
-            id,
-            title,
-            artist,
-            released_year,
-        })
-        .collect())
+    Ok(rows.into_iter().map(to_album).collect())
 }
 
 pub async fn saved_album_ids(db: &PgPool, user: Uuid) -> Result<Vec<Uuid>> {

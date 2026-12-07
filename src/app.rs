@@ -54,6 +54,8 @@ pub fn App() -> impl IntoView {
                 <Routes fallback=|| "Page not found.".into_view()>
                     <Route path=StaticSegment("") view=HomePage/>
                     <Route path=StaticSegment("search") view=SearchPage/>
+                    <Route path=(StaticSegment("artists"), ParamSegment("id")) view=ArtistPage/>
+                    <Route path=(StaticSegment("albums"), ParamSegment("id")) view=AlbumPage/>
                     <Route path=StaticSegment("library") view=LibraryPage/>
                     <Route path=(StaticSegment("library"), StaticSegment("liked")) view=LikedPage/>
                     <Route
@@ -241,11 +243,15 @@ fn album_list(albums: Vec<Album>, saved: Option<RwSignal<HashSet<Uuid>>>) -> imp
                             </button>
                         }
                     });
+                    let artist_id = album.artist_id;
                     view! {
                         <li>
-                            <span class="album-title">{album.title}</span>
+                            <span class="album-title">
+                                <A href=format!("/albums/{id}")>{album.title}</A>
+                            </span>
                             <span class="album-meta">
-                                {album.artist}" · "{album.released_year}
+                                <A href=format!("/artists/{artist_id}")>{album.artist}</A>
+                                " · "{album.released_year}
                             </span>
                             {save}
                         </li>
@@ -256,11 +262,75 @@ fn album_list(albums: Vec<Album>, saved: Option<RwSignal<HashSet<Uuid>>>) -> imp
     }
 }
 
+const PAGE: usize = 30;
+
 #[component]
 fn HomePage() -> impl IntoView {
     let albums = Resource::new(|| (), |_| api::albums());
-    let tracks = Resource::new(|| (), |_| api::tracks());
+    let first_page = Resource::new(|| (), |_| api::tracks_page(0, PAGE as i64));
     let (liked, saved) = personal_sets();
+    let extra = RwSignal::new(Vec::<Track>::new());
+    let done = RwSignal::new(false);
+    let busy = RwSignal::new(false);
+
+    // Only the client observer calls it; SSR renders the first page.
+    #[cfg_attr(not(feature = "hydrate"), allow(unused_variables))]
+    let load_more = move || {
+        if done.get_untracked() || busy.get_untracked() {
+            return;
+        }
+        busy.set(true);
+        let offset = first_page
+            .get()
+            .and_then(Result::ok)
+            .map(|page| page.len())
+            .unwrap_or(0)
+            + extra.with_untracked(Vec::len);
+        leptos::task::spawn_local(async move {
+            match api::tracks_page(offset as i64, PAGE as i64).await {
+                Ok(page) => {
+                    if page.len() < PAGE {
+                        done.set(true);
+                    }
+                    extra.update(|list| list.extend(page));
+                }
+                Err(e) => notify(humanize(e)),
+            }
+            busy.set(false);
+        });
+    };
+
+    let sentinel = NodeRef::<leptos::html::Div>::new();
+    #[cfg(feature = "hydrate")]
+    Effect::new(move |_| {
+        use wasm_bindgen::JsCast;
+        let Some(node) = sentinel.get() else {
+            return;
+        };
+        let closure = wasm_bindgen::closure::Closure::<dyn FnMut(web_sys::js_sys::Array)>::new(
+            move |entries: web_sys::js_sys::Array| {
+                let visible = (0..entries.length()).any(|i| {
+                    entries
+                        .get(i)
+                        .dyn_into::<web_sys::IntersectionObserverEntry>()
+                        .map(|entry| entry.is_intersecting())
+                        .unwrap_or(false)
+                });
+                if visible {
+                    load_more();
+                }
+            },
+        );
+        let callback: &web_sys::js_sys::Function = closure.as_ref().unchecked_ref();
+        let Ok(observer) = web_sys::IntersectionObserver::new(callback) else {
+            return;
+        };
+        observer.observe(node.as_ref());
+        // shortcut: the observer and its callback live until the document does;
+        // the page is never unmounted without a full navigation.
+        closure.forget();
+        std::mem::forget(observer);
+    });
 
     view! {
         <Title text="Browse · spotify_rust"/>
@@ -280,12 +350,27 @@ fn HomePage() -> impl IntoView {
         <section>
             <h2>"Tracks"</h2>
             <Suspense fallback=loading>
-                {move || match tracks.get() {
-                    Some(Ok(list)) => track_list(list, Some(liked)).into_any(),
+                {move || match first_page.get() {
+                    Some(Ok(page)) => {
+                        let mut list = page;
+                        list.extend(extra.get());
+                        track_list(list, Some(liked)).into_any()
+                    }
                     Some(Err(e)) => failure(e).into_any(),
                     None => ().into_any(),
                 }}
             </Suspense>
+            <div class="sentinel" node_ref=sentinel>
+                {move || {
+                    if done.get() {
+                        "End of catalog."
+                    } else if busy.get() {
+                        "Loading more…"
+                    } else {
+                        "Scroll for more"
+                    }
+                }}
+            </div>
         </section>
     }
 }
@@ -293,8 +378,8 @@ fn HomePage() -> impl IntoView {
 #[component]
 fn SearchPage() -> impl IntoView {
     let (query, set_query) = signal(String::new());
-    let results = Resource::new(move || query.get(), api::search_tracks);
-    let (liked, _) = personal_sets();
+    let results = Resource::new(move || query.get(), api::search);
+    let (liked, saved) = personal_sets();
 
     view! {
         <Title text="Search · spotify_rust"/>
@@ -311,18 +396,199 @@ fn SearchPage() -> impl IntoView {
         <Suspense fallback=loading>
             {move || {
                 if query.get().trim().is_empty() {
-                    view! { <p class="muted">"Start typing to search the catalog."</p> }
-                        .into_any()
-                } else {
-                    match results.get() {
-                        Some(Ok(list)) if list.is_empty() => {
-                            view! { <p class="muted">"No matches."</p> }.into_any()
-                        }
-                        Some(Ok(list)) => track_list(list, Some(liked)).into_any(),
-                        Some(Err(e)) => failure(e).into_any(),
-                        None => ().into_any(),
+                    return view! {
+                        <p class="muted">"Start typing to search the catalog."</p>
                     }
+                        .into_any();
                 }
+                match results.get() {
+                    Some(Ok(found)) => {
+                        let crate::models::SearchResults { artists, albums, tracks } = found;
+                        if artists.is_empty() && albums.is_empty() && tracks.is_empty() {
+                            return view! { <p class="muted">"No matches."</p> }.into_any();
+                        }
+                        view! {
+                            {(!artists.is_empty())
+                                .then(|| {
+                                    view! {
+                                        <section>
+                                            <h2>"Artists"</h2>
+                                            <ul class="row-list">
+                                                {artists
+                                                    .into_iter()
+                                                    .map(|artist| {
+                                                        view! {
+                                                            <li class="row">
+                                                                <A href=format!("/artists/{}", artist.id)>
+                                                                    {artist.name}
+                                                                </A>
+                                                            </li>
+                                                        }
+                                                    })
+                                                    .collect_view()}
+                                            </ul>
+                                        </section>
+                                    }
+                                })}
+                            {(!albums.is_empty())
+                                .then(|| {
+                                    view! {
+                                        <section>
+                                            <h2>"Albums"</h2>
+                                            {album_list(albums, Some(saved))}
+                                        </section>
+                                    }
+                                })}
+                            {(!tracks.is_empty())
+                                .then(|| {
+                                    view! {
+                                        <section>
+                                            <h2>"Songs"</h2>
+                                            {track_list(tracks, Some(liked))}
+                                        </section>
+                                    }
+                                })}
+                        }
+                            .into_any()
+                    }
+                    Some(Err(e)) => failure(e).into_any(),
+                    None => ().into_any(),
+                }
+            }}
+        </Suspense>
+    }
+}
+
+#[component]
+fn ArtistPage() -> impl IntoView {
+    let params = use_params_map();
+    let detail = Resource::new(
+        move || params.with(|params| params.get("id")),
+        |id| async move {
+            match id.and_then(|id| Uuid::parse_str(&id).ok()) {
+                Some(id) => api::artist_detail(id).await,
+                None => Ok(None),
+            }
+        },
+    );
+
+    view! {
+        <Suspense fallback=loading>
+            {move || match detail.get() {
+                Some(Ok(None)) => {
+                    view! { <p class="muted">"Artist not found."</p> }.into_any()
+                }
+                Some(Ok(Some(detail))) => {
+                    let player = expect_context::<Player>();
+                    let (liked, saved) = personal_sets();
+                    let queue = detail.tracks.clone();
+                    view! {
+                        <Title text=format!("{} · spotify_rust", detail.artist.name)/>
+                        <h1>{detail.artist.name}</h1>
+                        <p>
+                            <button
+                                class="button"
+                                disabled=queue.is_empty()
+                                on:click=move |_| {
+                                    let list = queue.clone();
+                                    if !list.is_empty() {
+                                        player.play_list(list, 0);
+                                    }
+                                }
+                            >
+                                "Play"
+                            </button>
+                        </p>
+
+                        <section>
+                            <h2>"Albums"</h2>
+                            {album_list(detail.albums, Some(saved))}
+                        </section>
+                        <section>
+                            <h2>"Songs"</h2>
+                            {track_list(detail.tracks, Some(liked))}
+                        </section>
+                    }
+                        .into_any()
+                }
+                Some(Err(e)) => failure(e).into_any(),
+                None => ().into_any(),
+            }}
+        </Suspense>
+    }
+}
+
+#[component]
+fn AlbumPage() -> impl IntoView {
+    let params = use_params_map();
+    let detail = Resource::new(
+        move || params.with(|params| params.get("id")),
+        |id| async move {
+            match id.and_then(|id| Uuid::parse_str(&id).ok()) {
+                Some(id) => api::album_detail(id).await,
+                None => Ok(None),
+            }
+        },
+    );
+
+    view! {
+        <Suspense fallback=loading>
+            {move || match detail.get() {
+                Some(Ok(None)) => {
+                    view! { <p class="muted">"Album not found."</p> }.into_any()
+                }
+                Some(Ok(Some(detail))) => {
+                    let player = expect_context::<Player>();
+                    let (liked, saved) = personal_sets();
+                    let album = detail.album;
+                    let album_id = album.id;
+                    let artist_id = album.artist_id;
+                    let queue = detail.tracks.clone();
+                    view! {
+                        <Title text=format!("{} · spotify_rust", album.title)/>
+                        <h1>{album.title.clone()}</h1>
+                        <p class="album-meta">
+                            <A href=format!("/artists/{artist_id}")>{album.artist.clone()}</A>
+                            " · "{album.released_year}
+                            <button
+                                class=move || {
+                                    if saved.with(|set| set.contains(&album_id)) {
+                                        "chip on"
+                                    } else {
+                                        "chip"
+                                    }
+                                }
+                                on:click=move |_| toggle_saved(saved, album_id)
+                            >
+                                {move || {
+                                    if saved.with(|set| set.contains(&album_id)) {
+                                        "Saved"
+                                    } else {
+                                        "Save"
+                                    }
+                                }}
+                            </button>
+                        </p>
+                        <p>
+                            <button
+                                class="button"
+                                disabled=queue.is_empty()
+                                on:click=move |_| {
+                                    let list = queue.clone();
+                                    if !list.is_empty() {
+                                        player.play_list(list, 0);
+                                    }
+                                }
+                            >
+                                "Play"
+                            </button>
+                        </p>
+                        {track_list(detail.tracks, Some(liked))}
+                    }
+                        .into_any()
+                }
+                Some(Err(e)) => failure(e).into_any(),
+                None => ().into_any(),
             }}
         </Suspense>
     }

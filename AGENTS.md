@@ -26,7 +26,7 @@ Root `Cargo.toml` is both the workspace root and the app package: the axum serve
 
 ```
 Cargo.toml          workspace root + app package
-src/app.rs          Leptos UI + routes
+src/app.rs          Leptos UI + routes (browse paging, search, collections, artist/album pages)
 src/api.rs          #[server] functions: catalog, auth, session
 src/models.rs       DTOs shared by the server and the WASM client
 src/player.rs       playback state + player bar (client; queue, transport, resume)
@@ -73,4 +73,4 @@ This repo's memory lives in `docs/`, not in chat history. Update it in the same 
 
 ## Current state
 
-M4 done (2026-12-08): playlists with drag reorder, liked songs, saved albums — `/library`, `/library/liked`, `/library/playlists/:id`, hearts and Save buttons on browse. 8 unit tests. Next: M5 — artist/album/playlist pages, entity search, infinite scroll.
+M5 done (2026-12-08): `/artists/:id` and `/albums/:id` pages, entity search (artists/albums/songs), and infinite scroll on browse (30 rows per page via `tracks_page`). Next: M6 — social + recs.

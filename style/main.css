@@ -473,3 +473,24 @@ input[type="range"] {
     font-size: 0.85rem;
     color: var(--muted);
 }
+
+.album-meta a,
+.track-title a {
+    color: inherit;
+}
+
+.album-meta a:hover,
+.track-title a:hover {
+    color: var(--accent);
+}
+
+.album-meta .chip {
+    margin-left: 10px;
+}
+
+.sentinel {
+    padding: 18px 12px;
+    font-size: 0.85rem;
+    color: var(--muted);
+    text-align: center;
+}
