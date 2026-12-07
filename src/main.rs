@@ -12,6 +12,7 @@ async fn main() {
     let addr = conf.leptos_options.site_addr;
     let routes = generate_route_list(App);
     let state = AppState::init(conf.leptos_options).await;
+    spotify_rust::worker::spawn(state.db.clone());
 
     let app = Router::new()
         .route("/health", get(health))

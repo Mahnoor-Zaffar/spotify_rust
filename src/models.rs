@@ -61,6 +61,7 @@ pub struct Playlist {
     pub id: Uuid,
     pub title: String,
     pub track_count: i64,
+    pub is_public: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -75,6 +76,7 @@ pub struct PlaylistDetail {
 pub struct Library {
     pub playlists: Vec<Playlist>,
     pub albums: Vec<Album>,
+    pub artists: Vec<Artist>,
 }
 
 /// Ids only: the browse/search pages already hold the entities and just need the
@@ -83,6 +85,30 @@ pub struct Library {
 pub struct Personal {
     pub liked: Vec<Uuid>,
     pub saved_albums: Vec<Uuid>,
+    pub followed_artists: Vec<Uuid>,
+}
+
+/// Someone you can follow, with the edge already resolved.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Person {
+    pub id: Uuid,
+    pub display_name: String,
+    pub following: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FeedItem {
+    pub actor: String,
+    pub action: String,
+    pub title: String,
+    pub href: String,
+}
+
+/// The feed page: who you can follow and what they have been collecting.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Feed {
+    pub people: Vec<Person>,
+    pub items: Vec<FeedItem>,
 }
 
 /// `3:45` — the player bar reuses this in M3.

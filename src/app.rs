@@ -47,6 +47,7 @@ pub fn App() -> impl IntoView {
                     <A href="/">"Browse"</A>
                     <A href="/search">"Search"</A>
                     <A href="/library">"Your library"</A>
+                    <A href="/feed">"Feed"</A>
                     <A href="/me">"Account"</A>
                 </nav>
             </header>
@@ -55,6 +56,9 @@ pub fn App() -> impl IntoView {
                     <Route path=StaticSegment("") view=HomePage/>
                     <Route path=StaticSegment("search") view=SearchPage/>
                     <Route path=(StaticSegment("artists"), ParamSegment("id")) view=ArtistPage/>
+                    <Route path=(StaticSegment("playlists"), ParamSegment("id")) view=PublicPlaylistPage/>
+                    <Route path=StaticSegment("feed") view=FeedPage/>
+                    <Route path=StaticSegment("discover") view=DiscoverPage/>
                     <Route path=(StaticSegment("albums"), ParamSegment("id")) view=AlbumPage/>
                     <Route path=StaticSegment("library") view=LibraryPage/>
                     <Route path=(StaticSegment("library"), StaticSegment("liked")) view=LikedPage/>
@@ -117,21 +121,29 @@ fn humanize(error: ServerFnError) -> String {
         .to_string()
 }
 
-/// Like ids + saved album ids for the signed-in user, kept as sets so a row can
-/// ask "is this mine?" synchronously.
-fn personal_sets() -> (RwSignal<HashSet<Uuid>>, RwSignal<HashSet<Uuid>>) {
+type PersonalSets = (
+    RwSignal<HashSet<Uuid>>,
+    RwSignal<HashSet<Uuid>>,
+    RwSignal<HashSet<Uuid>>,
+);
+
+/// Like / saved-album / followed-artist ids for the signed-in user, kept as sets
+/// so a row can ask "is this mine?" synchronously.
+fn personal_sets() -> PersonalSets {
     let liked = RwSignal::new(HashSet::<Uuid>::new());
     let saved = RwSignal::new(HashSet::<Uuid>::new());
+    let artists = RwSignal::new(HashSet::<Uuid>::new());
     let personal = Resource::new(|| (), |_| api::personal());
 
     Effect::new(move |_| {
         if let Some(Ok(personal)) = personal.get() {
             liked.set(personal.liked.into_iter().collect());
             saved.set(personal.saved_albums.into_iter().collect());
+            artists.set(personal.followed_artists.into_iter().collect());
         }
     });
 
-    (liked, saved)
+    (liked, saved, artists)
 }
 
 fn toggle_like(likes: RwSignal<HashSet<Uuid>>, id: Uuid) {
@@ -140,6 +152,17 @@ fn toggle_like(likes: RwSignal<HashSet<Uuid>>, id: Uuid) {
     leptos::task::spawn_local(async move {
         if let Err(e) = api::set_liked(id, now).await {
             set_member(likes, id, !now);
+            notify(humanize(e));
+        }
+    });
+}
+
+fn toggle_follow(artists: RwSignal<HashSet<Uuid>>, id: Uuid) {
+    let now = !artists.with_untracked(|set| set.contains(&id));
+    set_member(artists, id, now);
+    leptos::task::spawn_local(async move {
+        if let Err(e) = api::set_artist_followed(id, now).await {
+            set_member(artists, id, !now);
             notify(humanize(e));
         }
     });
@@ -268,7 +291,7 @@ const PAGE: usize = 30;
 fn HomePage() -> impl IntoView {
     let albums = Resource::new(|| (), |_| api::albums());
     let first_page = Resource::new(|| (), |_| api::tracks_page(0, PAGE as i64));
-    let (liked, saved) = personal_sets();
+    let (liked, saved, _) = personal_sets();
     let extra = RwSignal::new(Vec::<Track>::new());
     let done = RwSignal::new(false);
     let busy = RwSignal::new(false);
@@ -379,7 +402,7 @@ fn HomePage() -> impl IntoView {
 fn SearchPage() -> impl IntoView {
     let (query, set_query) = signal(String::new());
     let results = Resource::new(move || query.get(), api::search);
-    let (liked, saved) = personal_sets();
+    let (liked, saved, _) = personal_sets();
 
     view! {
         <Title text="Search · spotify_rust"/>
@@ -480,8 +503,9 @@ fn ArtistPage() -> impl IntoView {
                 }
                 Some(Ok(Some(detail))) => {
                     let player = expect_context::<Player>();
-                    let (liked, saved) = personal_sets();
+                    let (liked, saved, followed) = personal_sets();
                     let queue = detail.tracks.clone();
+                    let artist_id = detail.artist.id;
                     view! {
                         <Title text=format!("{} · spotify_rust", detail.artist.name)/>
                         <h1>{detail.artist.name}</h1>
@@ -497,6 +521,24 @@ fn ArtistPage() -> impl IntoView {
                                 }
                             >
                                 "Play"
+                            </button>
+                            <button
+                                class=move || {
+                                    if followed.with(|set| set.contains(&artist_id)) {
+                                        "chip on"
+                                    } else {
+                                        "chip"
+                                    }
+                                }
+                                on:click=move |_| toggle_follow(followed, artist_id)
+                            >
+                                {move || {
+                                    if followed.with(|set| set.contains(&artist_id)) {
+                                        "Following"
+                                    } else {
+                                        "Follow"
+                                    }
+                                }}
                             </button>
                         </p>
 
@@ -539,7 +581,7 @@ fn AlbumPage() -> impl IntoView {
                 }
                 Some(Ok(Some(detail))) => {
                     let player = expect_context::<Player>();
-                    let (liked, saved) = personal_sets();
+                    let (liked, saved, _) = personal_sets();
                     let album = detail.album;
                     let album_id = album.id;
                     let artist_id = album.artist_id;
@@ -647,6 +689,10 @@ fn LibraryPage() -> impl IntoView {
                 view! {
                     <p class="muted">
                         <a href="/library/liked">"Liked songs"</a>
+                        " · "
+                        <a href="/discover">"Discover Weekly"</a>
+                        " · "
+                        <a href="/feed">"Feed"</a>
                     </p>
 
                     <section>
@@ -662,6 +708,7 @@ fn LibraryPage() -> impl IntoView {
                                         .map(|playlist| {
                                             let id = playlist.id;
                                             let count = playlist.track_count;
+                                            let is_public = playlist.is_public;
                                             let title = playlist.title;
                                             view! {
                                                 <li class="row">
@@ -723,6 +770,19 @@ fn LibraryPage() -> impl IntoView {
                                                                     }
                                                                 >
                                                                     "Rename"
+                                                                </button>
+                                                                <button
+                                                                    class=if is_public { "chip on" } else { "chip" }
+                                                                    on:click=move |_| {
+                                                                        leptos::task::spawn_local(async move {
+                                                                            match api::set_playlist_public(id, !is_public).await {
+                                                                                Ok(()) => set_reload.update(|n| *n += 1),
+                                                                                Err(e) => notify(humanize(e)),
+                                                                            }
+                                                                        });
+                                                                    }
+                                                                >
+                                                                    {if is_public { "Public" } else { "Private" }}
                                                                 </button>
                                                                 <button
                                                                     class="chip"
@@ -795,6 +855,39 @@ fn LibraryPage() -> impl IntoView {
                                                     >
                                                         "Unsave"
                                                     </button>
+                                                </li>
+                                            }
+                                        })
+                                        .collect_view()}
+                                </ul>
+                            }
+                                .into_any()
+                        }}
+                    </section>
+
+                    <section>
+                        <h2>"Artists you follow"</h2>
+                        {if library.artists.is_empty() {
+                            view! {
+                                <p class="muted">
+                                    "Press Follow on an artist page to keep them here."
+                                </p>
+                            }
+                                .into_any()
+                        } else {
+                            view! {
+                                <ul class="row-list">
+                                    {library
+                                        .artists
+                                        .into_iter()
+                                        .map(|artist| {
+                                            view! {
+                                                <li class="row">
+                                                    <span class="track-title">
+                                                        <A href=format!("/artists/{}", artist.id)>
+                                                            {artist.name}
+                                                        </A>
+                                                    </span>
                                                 </li>
                                             }
                                         })
@@ -1138,6 +1231,212 @@ fn confirm(message: &str) -> bool {
 #[cfg(not(feature = "hydrate"))]
 fn confirm(_message: &str) -> bool {
     false
+}
+
+#[component]
+fn FeedPage() -> impl IntoView {
+    let (reload, set_reload) = signal(0u32);
+    let feed = Resource::new(move || reload.get(), |_| api::feed());
+
+    view! {
+        <Title text="Feed · spotify_rust"/>
+        <h1>"Feed"</h1>
+
+        <Suspense fallback=loading>
+            {move || match feed.get() {
+                Some(Ok(None)) => {
+                    view! {
+                        <p class="muted">
+                            "Sign in to follow people and see what they collect. "
+                            <a href="/login">"Sign in"</a>
+                        </p>
+                    }
+                        .into_any()
+                }
+                Some(Ok(Some(feed))) => {
+                    view! {
+                        <section>
+                            <h2>"People"</h2>
+                            {if feed.people.is_empty() {
+                                view! { <p class="muted">"No one else has signed up yet."</p> }
+                                    .into_any()
+                            } else {
+                                view! {
+                                    <ul class="row-list">
+                                        {feed
+                                            .people
+                                            .into_iter()
+                                            .map(|person| {
+                                                let id = person.id;
+                                                let following = person.following;
+                                                let display_name = person.display_name;
+                                                view! {
+                                                    <li class="row">
+                                                        <span class="track-title">{display_name}</span>
+                                                        <button
+                                                            class=if following { "chip on" } else { "chip" }
+                                                            on:click=move |_| {
+                                                                leptos::task::spawn_local(async move {
+                                                                    match api::set_user_followed(id, !following).await {
+                                                                        Ok(()) => set_reload.update(|n| *n += 1),
+                                                                        Err(e) => notify(humanize(e)),
+                                                                    }
+                                                                });
+                                                            }
+                                                        >
+                                                            {if following { "Following" } else { "Follow" }}
+                                                        </button>
+                                                    </li>
+                                                }
+                                            })
+                                            .collect_view()}
+                                    </ul>
+                                }
+                                    .into_any()
+                            }}
+                        </section>
+
+                        <section>
+                            <h2>"Recent activity"</h2>
+                            {if feed.items.is_empty() {
+                                view! { <p class="muted">"Nothing yet — follow someone above."</p> }
+                                    .into_any()
+                            } else {
+                                view! {
+                                    <ul class="row-list">
+                                        {feed
+                                            .items
+                                            .into_iter()
+                                            .map(|item| {
+                                                view! {
+                                                    <li class="row">
+                                                        <span class="track-title">
+                                                            <A href=item.href.clone()>{item.title.clone()}</A>
+                                                        </span>
+                                                        <span class="track-meta">
+                                                            {format!("{} {}", item.actor, item.action)}
+                                                        </span>
+                                                    </li>
+                                                }
+                                            })
+                                            .collect_view()}
+                                    </ul>
+                                }
+                                    .into_any()
+                            }}
+                        </section>
+                    }
+                        .into_any()
+                }
+                Some(Err(e)) => failure(e).into_any(),
+                None => ().into_any(),
+            }}
+        </Suspense>
+    }
+}
+
+/// The worker fills this; the page only reads it, so a cold start shows what the
+/// last run computed.
+#[component]
+fn DiscoverPage() -> impl IntoView {
+    let player = expect_context::<Player>();
+    let discover = Resource::new(|| (), |_| api::discover_weekly());
+
+    view! {
+        <Title text="Discover Weekly · spotify_rust"/>
+        <h1>"Discover Weekly"</h1>
+        <p class="muted">"Songs by artists you like or follow, rebuilt weekly."</p>
+
+        <Suspense fallback=loading>
+            {move || match discover.get() {
+                Some(Ok(None)) => {
+                    view! {
+                        <p class="muted">
+                            "Sign in to get a weekly mix. "<a href="/login">"Sign in"</a>
+                        </p>
+                    }
+                        .into_any()
+                }
+                Some(Ok(Some(list))) if list.is_empty() => {
+                    view! {
+                        <p class="muted">
+                            "Nothing yet — like a few songs or follow an artist and it refills on the next weekly run."
+                        </p>
+                    }
+                        .into_any()
+                }
+                Some(Ok(Some(list))) => {
+                    let queue = list.clone();
+                    view! {
+                        <p>
+                            <button
+                                class="button"
+                                on:click=move |_| player.play_list(list.clone(), 0)
+                            >
+                                "Play all"
+                            </button>
+                        </p>
+                        {track_list(queue, None)}
+                    }
+                        .into_any()
+                }
+                Some(Err(e)) => failure(e).into_any(),
+                None => ().into_any(),
+            }}
+        </Suspense>
+    }
+}
+
+/// Read-only view of someone's public playlist; editing stays behind
+/// `/library/playlists/:id` so a shared link can never mutate anything.
+#[component]
+fn PublicPlaylistPage() -> impl IntoView {
+    let player = expect_context::<Player>();
+    let params = use_params_map();
+    let detail = Resource::new(
+        move || params.with(|params| params.get("id")),
+        |id| async move {
+            match id.and_then(|id| Uuid::parse_str(&id).ok()) {
+                Some(id) => api::public_playlist(id).await,
+                None => Ok(None),
+            }
+        },
+    );
+
+    view! {
+        <Suspense fallback=loading>
+            {move || match detail.get() {
+                Some(Ok(None)) => {
+                    view! { <p class="muted">"Playlist not found or not public."</p> }.into_any()
+                }
+                Some(Ok(Some(detail))) => {
+                    let queue = detail.tracks.clone();
+                    view! {
+                        <Title text=format!("{} · spotify_rust", detail.title)/>
+                        <h1>{detail.title}</h1>
+                        <p>
+                            <button
+                                class="button"
+                                disabled=queue.is_empty()
+                                on:click=move |_| {
+                                    let list = queue.clone();
+                                    if !list.is_empty() {
+                                        player.play_list(list, 0);
+                                    }
+                                }
+                            >
+                                "Play"
+                            </button>
+                        </p>
+                        {track_list(detail.tracks, None)}
+                    }
+                        .into_any()
+                }
+                Some(Err(e)) => failure(e).into_any(),
+                None => ().into_any(),
+            }}
+        </Suspense>
+    }
 }
 
 #[component]

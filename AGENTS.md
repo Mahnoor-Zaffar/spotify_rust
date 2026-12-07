@@ -31,13 +31,14 @@ src/api.rs          #[server] functions: catalog, auth, session
 src/models.rs       DTOs shared by the server and the WASM client
 src/player.rs       playback state + player bar (client; queue, transport, resume)
 src/auth.rs         argon2 hashing + session JWT/cookie (ssr only)
-src/queries.rs      sqlx catalog and user queries (ssr only)
+src/queries.rs      sqlx catalog, collection, follow and feed queries (ssr only)
 src/state.rs        AppState: pool, JWT secret, storage, Leptos options (ssr only)
 src/storage.rs      RustFS/S3 client + placeholder audio seeding (ssr only)
 src/stream.rs       GET /api/stream/:id — Range-aware audio proxy (ssr only)
+src/worker.rs       background jobs: Discover Weekly recompute (startup + weekly, ssr only)
 src/main.rs         axum server, /health, /api
 src/lib.rs          module tree + WASM hydration entry
-migrations/         schema (0001), seed catalog (0002), collections (0003)
+migrations/         schema (0001), seed catalog (0002), collections (0003), social (0004)
 style/main.css
 public/             static assets copied to the site root
 docker-compose.yml  Postgres + RustFS
@@ -73,4 +74,4 @@ This repo's memory lives in `docs/`, not in chat history. Update it in the same 
 
 ## Current state
 
-M5 done (2026-12-08): `/artists/:id` and `/albums/:id` pages, entity search (artists/albums/songs), and infinite scroll on browse (30 rows per page via `tracks_page`). Next: M6 — social + recs.
+M6 done (2026-12-08): follows (artists and people), public playlists at `/playlists/:id`, derived activity feed at `/feed`, and Discover Weekly (`/discover`) filled by the startup/weekly worker. 8 unit tests. Next: M7 — polish (lyrics, shortcuts, PWA, Swagger, demo seed, README).

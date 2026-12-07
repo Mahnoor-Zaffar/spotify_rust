@@ -187,7 +187,12 @@ pub async fn library() -> Result<Option<crate::models::Library>, ServerFnError> 
 
     let playlists = db(crate::queries::playlists(&state.db, user)).await?;
     let albums = db(crate::queries::saved_albums(&state.db, user)).await?;
-    Ok(Some(crate::models::Library { playlists, albums }))
+    let artists = db(crate::queries::followed_artists(&state.db, user)).await?;
+    Ok(Some(crate::models::Library {
+        playlists,
+        albums,
+        artists,
+    }))
 }
 
 #[server]
@@ -223,6 +228,7 @@ pub async fn personal() -> Result<crate::models::Personal, ServerFnError> {
     Ok(crate::models::Personal {
         liked: db(crate::queries::liked_ids(&state.db, user)).await?,
         saved_albums: db(crate::queries::saved_album_ids(&state.db, user)).await?,
+        followed_artists: db(crate::queries::artist_followed_ids(&state.db, user)).await?,
     })
 }
 
@@ -385,4 +391,78 @@ mod tests {
         assert!(!valid_email("a b@example.com"));
         assert!(!valid_email(&format!("{}@example.com", "x".repeat(250))));
     }
+}
+
+// --- Social + recs (M6) -----------------------------------------------------
+
+#[server]
+pub async fn set_artist_followed(artist: Uuid, followed: bool) -> Result<(), ServerFnError> {
+    let state = expect_context::<crate::state::AppState>();
+    let user = require_user(&state).await?;
+    db(crate::queries::set_artist_followed(
+        &state.db, user, artist, followed,
+    ))
+    .await?;
+    Ok(())
+}
+
+#[server]
+pub async fn set_user_followed(user: Uuid, followed: bool) -> Result<(), ServerFnError> {
+    let state = expect_context::<crate::state::AppState>();
+    let me = require_user(&state).await?;
+    if user == me {
+        return Err(ServerFnError::new("You cannot follow yourself."));
+    }
+    db(crate::queries::set_user_followed(
+        &state.db, me, user, followed,
+    ))
+    .await?;
+    Ok(())
+}
+
+#[server]
+pub async fn set_playlist_public(id: Uuid, public: bool) -> Result<(), ServerFnError> {
+    let state = expect_context::<crate::state::AppState>();
+    let user = require_user(&state).await?;
+    let ok = db(crate::queries::set_playlist_public(
+        &state.db, user, id, public,
+    ))
+    .await?;
+    if ok {
+        Ok(())
+    } else {
+        Err(ServerFnError::new("Playlist not found."))
+    }
+}
+
+/// A public playlist is readable signed out; a private one reads as missing.
+#[server]
+pub async fn public_playlist(id: Uuid) -> Result<Option<PlaylistDetail>, ServerFnError> {
+    let state = expect_context::<crate::state::AppState>();
+    db(crate::queries::public_playlist(&state.db, id)).await
+}
+
+#[server]
+pub async fn feed() -> Result<Option<crate::models::Feed>, ServerFnError> {
+    let state = expect_context::<crate::state::AppState>();
+    let Some(user) = current_user(&state).await else {
+        return Ok(None);
+    };
+
+    Ok(Some(crate::models::Feed {
+        people: db(crate::queries::people(&state.db, user)).await?,
+        items: db(crate::queries::feed(&state.db, user)).await?,
+    }))
+}
+
+#[server]
+pub async fn discover_weekly() -> Result<Option<Vec<Track>>, ServerFnError> {
+    let state = expect_context::<crate::state::AppState>();
+    let Some(user) = current_user(&state).await else {
+        return Ok(None);
+    };
+
+    db(crate::queries::discover_weekly(&state.db, user))
+        .await
+        .map(Some)
 }

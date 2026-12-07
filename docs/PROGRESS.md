@@ -11,12 +11,12 @@ Status values: `todo` · `doing` · `done` · `cut`
 | M3 | Play | Range streaming, player bar (play/pause/seek/volume/queue/shuffle/repeat), resume position | done |
 | M4 | Collect | playlist CRUD + drag reorder, liked songs, saved albums | done |
 | M5 | Pages | artist/album/playlist pages, entity search, infinite scroll | done |
-| M6 | Social + recs | follow users/artists, public playlists, activity feed, Discover Weekly worker | todo |
+| M6 | Social + recs | follow users/artists, public playlists, activity feed, Discover Weekly worker | done |
 | M7 | Polish | lyrics, shortcuts, PWA, Swagger, demo seed, README | todo |
 
 ## Now
 
-M5 done. Next: M6 — social + recs (follow users/artists, public playlists, activity feed, Discover Weekly worker).
+M6 done. Next: M7 — polish (lyrics, shortcuts, PWA, Swagger, demo seed, README).
 
 ## Log
 

@@ -157,3 +157,27 @@ pages reuse the existing track/album row components rather than new markup.
 Known limits: `shortcut:` the observer is never disconnected (one per document
 load); offset paging drifts if rows are written between pages — acceptable for a
 read-only catalog, revisit when uploads land (M6+).
+
+## D-020 — Follows are edges, the feed is derived, Discover Weekly is recomputed
+accepted · 2026-12-08
+Two edge tables: `artist_follows (user_id, artist_id)` and `user_follows
+(follower_id, followee_id)` (self-follow rejected by a check constraint and by
+the API). `playlists.is_public` gates a read-only `/playlists/:id`; editing stays
+on `/library/playlists/:id`, and a private id reads exactly like a missing one.
+The activity feed is a `union all` over liked tracks, saved albums and public
+playlists of the people you follow, ordered by their timestamps and capped at 50
+(`src/queries.rs::feed`). No events table: the collections already are the events,
+so there is nothing to keep in sync or backfill.
+Why: the feed is correct by construction, and following becomes one insert.
+Rejected: an `activity` table written on every like/save/publish (duplicate state,
+needs a migration for history), per-type feed endpoints (three round trips),
+allowing edits through the public route (a shared link must not mutate).
+Discover Weekly (`refresh_discover`) is a full recompute for every user: songs by
+artists the user liked or follows, excluding songs already liked and songs in
+their own playlists, ranked by likes-for-that-artist + 3 for a follow, 20 tracks.
+`src/worker.rs` runs it at startup and then every 7 days; the page only reads
+`discover_weekly`. Startup-once also means a demo machine has a mix immediately.
+Rejected: on-request computation (a page load would pay for the SQL), incremental
+maintenance (nothing here is hot enough), a queue/cron dependency (D-009).
+Known limits: `shortcut:` the worker recomputes for every user on one connection
+with no backoff; fine for a local demo, revisit with real signup volume.

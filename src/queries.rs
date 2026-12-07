@@ -1,7 +1,9 @@
 //! Catalog and user queries. Server-only: plain runtime-checked sqlx queries, so
 //! `cargo test`/CI never needs a live database (see D-013).
 
-use crate::models::{Album, Artist, CurrentUser, Playlist, PlaylistDetail, Track};
+use crate::models::{
+    Album, Artist, CurrentUser, FeedItem, Person, Playlist, PlaylistDetail, Track,
+};
 use sqlx::{PgPool, Result};
 use uuid::Uuid;
 
@@ -247,8 +249,8 @@ fn user_from_row((id, email, display_name): (Uuid, String, String)) -> CurrentUs
 // Every statement filters on `user_id`, so a foreign id behaves like a missing one.
 
 pub async fn playlists(db: &PgPool, user: Uuid) -> Result<Vec<Playlist>> {
-    let rows: Vec<(Uuid, String, i64)> = sqlx::query_as(
-        "select p.id, p.title, count(pt.track_id)
+    let rows: Vec<(Uuid, String, i64, bool)> = sqlx::query_as(
+        "select p.id, p.title, count(pt.track_id), p.is_public
          from playlists p
          left join playlist_tracks pt on pt.playlist_id = p.id
          where p.user_id = $1
@@ -261,10 +263,11 @@ pub async fn playlists(db: &PgPool, user: Uuid) -> Result<Vec<Playlist>> {
 
     Ok(rows
         .into_iter()
-        .map(|(id, title, track_count)| Playlist {
+        .map(|(id, title, track_count, is_public)| Playlist {
             id,
             title,
             track_count,
+            is_public,
         })
         .collect())
 }
@@ -281,6 +284,14 @@ pub async fn playlist(db: &PgPool, user: Uuid, id: Uuid) -> Result<Option<Playli
         return Ok(None);
     };
 
+    Ok(Some(PlaylistDetail {
+        id,
+        title,
+        tracks: playlist_tracks(db, id).await?,
+    }))
+}
+
+async fn playlist_tracks(db: &PgPool, id: Uuid) -> Result<Vec<Track>> {
     let rows: Vec<(Uuid, String, String, String, i32)> = sqlx::query_as(
         "select t.id, t.title, ar.name, al.title, t.duration_ms
          from playlist_tracks pt
@@ -294,11 +305,7 @@ pub async fn playlist(db: &PgPool, user: Uuid, id: Uuid) -> Result<Option<Playli
     .fetch_all(db)
     .await?;
 
-    Ok(Some(PlaylistDetail {
-        id,
-        title,
-        tracks: rows.into_iter().map(to_track).collect(),
-    }))
+    Ok(rows.into_iter().map(to_track).collect())
 }
 
 pub async fn create_playlist(db: &PgPool, user: Uuid, title: &str) -> Result<Playlist> {
@@ -313,6 +320,7 @@ pub async fn create_playlist(db: &PgPool, user: Uuid, title: &str) -> Result<Pla
         id,
         title: title.to_string(),
         track_count: 0,
+        is_public: false,
     })
 }
 
@@ -504,4 +512,260 @@ pub async fn set_album_saved(db: &PgPool, user: Uuid, album: Uuid, saved: bool) 
             .await?;
     }
     Ok(())
+}
+
+// --- Social + recs (M6) -----------------------------------------------------
+
+/// `false` when the playlist is not the caller's.
+pub async fn set_playlist_public(db: &PgPool, user: Uuid, id: Uuid, public: bool) -> Result<bool> {
+    let done = sqlx::query("update playlists set is_public = $3 where id = $1 and user_id = $2")
+        .bind(id)
+        .bind(user)
+        .bind(public)
+        .execute(db)
+        .await?
+        .rows_affected();
+
+    Ok(done > 0)
+}
+
+/// Anyone can read a public playlist; ownership is not part of the lookup.
+pub async fn public_playlist(db: &PgPool, id: Uuid) -> Result<Option<PlaylistDetail>> {
+    let title: Option<(String,)> =
+        sqlx::query_as("select title from playlists where id = $1 and is_public")
+            .bind(id)
+            .fetch_optional(db)
+            .await?;
+
+    let Some((title,)) = title else {
+        return Ok(None);
+    };
+
+    Ok(Some(PlaylistDetail {
+        id,
+        title,
+        tracks: playlist_tracks(db, id).await?,
+    }))
+}
+
+pub async fn set_artist_followed(
+    db: &PgPool,
+    user: Uuid,
+    artist: Uuid,
+    followed: bool,
+) -> Result<()> {
+    if followed {
+        sqlx::query(
+            "insert into artist_follows (user_id, artist_id) values ($1, $2)
+             on conflict do nothing",
+        )
+        .bind(user)
+        .bind(artist)
+        .execute(db)
+        .await?;
+    } else {
+        sqlx::query("delete from artist_follows where user_id = $1 and artist_id = $2")
+            .bind(user)
+            .bind(artist)
+            .execute(db)
+            .await?;
+    }
+    Ok(())
+}
+
+pub async fn artist_followed_ids(db: &PgPool, user: Uuid) -> Result<Vec<Uuid>> {
+    let rows: Vec<(Uuid,)> =
+        sqlx::query_as("select artist_id from artist_follows where user_id = $1")
+            .bind(user)
+            .fetch_all(db)
+            .await?;
+
+    Ok(rows.into_iter().map(|(id,)| id).collect())
+}
+
+pub async fn followed_artists(db: &PgPool, user: Uuid) -> Result<Vec<Artist>> {
+    let rows: Vec<(Uuid, String)> = sqlx::query_as(
+        "select ar.id, ar.name
+         from artist_follows f
+         join artists ar on ar.id = f.artist_id
+         where f.user_id = $1
+         order by f.followed_at desc",
+    )
+    .bind(user)
+    .fetch_all(db)
+    .await?;
+
+    Ok(rows
+        .into_iter()
+        .map(|(id, name)| Artist { id, name })
+        .collect())
+}
+
+/// The check constraint rejects self-follows; the API rejects them earlier.
+pub async fn set_user_followed(
+    db: &PgPool,
+    follower: Uuid,
+    followee: Uuid,
+    followed: bool,
+) -> Result<()> {
+    if followed {
+        sqlx::query(
+            "insert into user_follows (follower_id, followee_id) values ($1, $2)
+             on conflict do nothing",
+        )
+        .bind(follower)
+        .bind(followee)
+        .execute(db)
+        .await?;
+    } else {
+        sqlx::query("delete from user_follows where follower_id = $1 and followee_id = $2")
+            .bind(follower)
+            .bind(followee)
+            .execute(db)
+            .await?;
+    }
+    Ok(())
+}
+
+/// Everyone but the caller, which is the whole "find people" surface for now.
+pub async fn people(db: &PgPool, user: Uuid) -> Result<Vec<Person>> {
+    let rows: Vec<(Uuid, String, bool)> = sqlx::query_as(
+        "select u.id, u.display_name,
+                exists (select 1 from user_follows f
+                        where f.follower_id = $1 and f.followee_id = u.id)
+         from users u
+         where u.id <> $1
+         order by u.display_name",
+    )
+    .bind(user)
+    .fetch_all(db)
+    .await?;
+
+    Ok(rows
+        .into_iter()
+        .map(|(id, display_name, following)| Person {
+            id,
+            display_name,
+            following,
+        })
+        .collect())
+}
+
+/// What the people you follow have liked, saved or published, newest first.
+/// Derived from the collections themselves, so there is no events table to keep
+/// in sync.
+pub async fn feed(db: &PgPool, user: Uuid) -> Result<Vec<FeedItem>> {
+    let rows: Vec<(String, String, String, String)> = sqlx::query_as(
+        "select actor, action, title, href
+         from (
+             select u.display_name as actor, 'liked a song' as action,
+                    t.title as title, '/albums/' || al.id as href, l.liked_at as at
+             from liked_tracks l
+             join user_follows f on f.followee_id = l.user_id and f.follower_id = $1
+             join users u on u.id = l.user_id
+             join tracks t on t.id = l.track_id
+             join albums al on al.id = t.album_id
+             union all
+             select u.display_name, 'saved an album',
+                    al.title, '/albums/' || al.id, s.saved_at
+             from saved_albums s
+             join user_follows f on f.followee_id = s.user_id and f.follower_id = $1
+             join users u on u.id = s.user_id
+             join albums al on al.id = s.album_id
+             union all
+             select u.display_name, 'published a playlist',
+                    p.title, '/playlists/' || p.id, p.created_at
+             from playlists p
+             join user_follows f on f.followee_id = p.user_id and f.follower_id = $1
+             join users u on u.id = p.user_id
+             where p.is_public
+         ) feed
+         order by at desc
+         limit 50",
+    )
+    .bind(user)
+    .fetch_all(db)
+    .await?;
+
+    Ok(rows
+        .into_iter()
+        .map(|(actor, action, title, href)| FeedItem {
+            actor,
+            action,
+            title,
+            href,
+        })
+        .collect())
+}
+
+pub async fn discover_weekly(db: &PgPool, user: Uuid) -> Result<Vec<Track>> {
+    let rows: Vec<(Uuid, String, String, String, i32)> = sqlx::query_as(
+        "select t.id, t.title, ar.name, al.title, t.duration_ms
+         from discover_weekly d
+         join tracks t on t.id = d.track_id
+         join artists ar on ar.id = t.artist_id
+         join albums al on al.id = t.album_id
+         where d.user_id = $1
+         order by d.position",
+    )
+    .bind(user)
+    .fetch_all(db)
+    .await?;
+
+    Ok(rows.into_iter().map(to_track).collect())
+}
+
+/// Rebuilds every user's Discover Weekly: songs by artists they like or follow,
+/// never songs they already liked or put in a playlist. Artists with more likes
+/// and a follow rank first.
+pub async fn refresh_discover(db: &PgPool) -> Result<u64> {
+    let users: Vec<(Uuid,)> = sqlx::query_as("select id from users").fetch_all(db).await?;
+
+    for (user,) in &users {
+        refresh_user_discover(db, *user).await?;
+    }
+
+    Ok(users.len() as u64)
+}
+
+async fn refresh_user_discover(db: &PgPool, user: Uuid) -> Result<()> {
+    let mut tx = db.begin().await?;
+    sqlx::query("delete from discover_weekly where user_id = $1")
+        .bind(user)
+        .execute(&mut *tx)
+        .await?;
+
+    sqlx::query(
+        "insert into discover_weekly (user_id, track_id, position, generated_at)
+         select $1, id,
+                (row_number() over (order by score desc, artist, title) - 1)::int,
+                now()
+         from (
+             select t.id, t.title, ar.name as artist,
+                    (select count(*)
+                     from liked_tracks l
+                     join tracks lt on lt.id = l.track_id
+                     where l.user_id = $1 and lt.artist_id = t.artist_id)
+                    + case when exists (
+                          select 1 from artist_follows f
+                          where f.user_id = $1 and f.artist_id = t.artist_id)
+                      then 3 else 0 end as score
+             from tracks t
+             join artists ar on ar.id = t.artist_id
+             where not exists (
+                     select 1 from liked_tracks l
+                     where l.user_id = $1 and l.track_id = t.id)
+               and not exists (
+                     select 1 from playlist_tracks pt
+                     join playlists p on p.id = pt.playlist_id
+                     where p.user_id = $1 and pt.track_id = t.id)
+         ) candidates
+         order by score desc, artist, title
+         limit 20",
+    )
+    .bind(user)
+    .execute(&mut *tx)
+    .await?;
+
+    tx.commit().await
 }
