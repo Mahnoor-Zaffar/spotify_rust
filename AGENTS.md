@@ -55,6 +55,7 @@ Env: `DATABASE_URL` (default `postgres://spotify:spotify@localhost:5433/spotify`
 
 ```sh
 docker compose up -d                      # Postgres, RustFS
+docker compose --profile full up -d --build  # also the app, in a container
 cargo leptos watch                        # dev server on 127.0.0.1:3000
 cargo leptos serve --release              # build + serve release
 cargo test --features ssr

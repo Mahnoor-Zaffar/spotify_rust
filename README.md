@@ -29,10 +29,19 @@ Rationale and rejected alternatives for each choice live in [docs/DECISIONS.md](
 
 ## Getting started
 
+Two ways to run it, both local:
+
 ```sh
+# 1. Everything in containers — no Rust toolchain needed
+docker compose --profile full up -d --build
+#    app on http://127.0.0.1:3000, Postgres, RustFS
+
+# 2. Infra in containers, app from source (fast iteration)
 docker compose up -d      # Postgres (host port 5433) + RustFS (S3 API)
 cargo leptos watch        # dev server at http://127.0.0.1:3000
 ```
+
+The app image is a multi-stage build (SSR binary + WASM bundle, then a slim runtime), so the first `--build` takes a few minutes; after that it starts in a second. The app service is behind the `full` profile so it never fights `cargo leptos watch` for port 3000.
 
 Open <http://127.0.0.1:3000> and sign in with the seeded demo account:
 
@@ -45,7 +54,7 @@ Migrations, placeholder audio, lyrics and the demo accounts are seeded on first 
 
 Postgres is published on **5433** because a machine-local Postgres commonly holds 5432 and would shadow the container. Set `DATABASE_URL` to override. `JWT_SECRET` defaults to a dev-only value with a startup warning.
 
-Requires rustup (stable + `wasm32-unknown-unknown`) and `cargo-leptos`. On this machine `~/.cargo/bin` is added to `~/.zshrc`; non-interactive shells should `export PATH="$HOME/.cargo/bin:$PATH"` first.
+Option 2 requires rustup (stable + `wasm32-unknown-unknown`) and `cargo-leptos`. On this machine `~/.cargo/bin` is added to `~/.zshrc`; non-interactive shells should `export PATH="$HOME/.cargo/bin:$PATH"` first.
 
 ### Keyboard shortcuts
 
@@ -79,6 +88,7 @@ src/openapi.rs    OpenAPI spec + /docs page (ssr only)
 migrations/       schema, seed catalog, collections, social, lyrics
 style/main.css
 public/           icons, manifest, service worker
+Dockerfile        multi-stage app image (see `docker compose --profile full`)
 ```
 
 ## Roadmap

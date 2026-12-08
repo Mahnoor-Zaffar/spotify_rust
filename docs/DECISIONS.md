@@ -209,3 +209,27 @@ surface and add dependencies for three routes).
 Known limits: lyrics are a single stanza, not timed; the service worker is
 network-first and caches only same-origin GETs (never `/api/`), so nothing is
 precached beyond `/` and the manifest.
+
+## D-022 — The app ships as a container, behind a compose profile
+accepted · 2026-12-08
+`Dockerfile` is two stages: `rust:1-bookworm` installs `wasm32-unknown-unknown`
+and `cargo-leptos`, runs `cargo leptos build --release`; `debian:bookworm-slim`
+keeps only the binary and `target/site` (cargo-leptos copies the hashed wasm/js
+into `site/pkg`). Runtime config is env only — `LEPTOS_SITE_ROOT`,
+`LEPTOS_SITE_PKG_DIR`, `LEPTOS_SITE_ADDR` — because `get_configuration(None)`
+reads those and has no Cargo metadata to fall back on outside the source tree.
+In compose the app reaches `postgres:5432` and `rustfs:9000` by service name, so
+the `localhost:5433` default in `AppState::init` is overridden, not changed.
+The service sits behind `profiles: ["full"]`: `docker compose up -d` stays
+infra-only in a couple of seconds and local dev keeps 3000 for
+`cargo leptos watch`. `docker compose --profile full up -d --build` runs the
+whole thing.
+Why: "runs locally via docker-compose" should be true without a toolchain, and
+the profile keeps the fast path fast.
+Rejected: building the app in the default profile (every `up` would fight the dev
+server for 3000 and pay the wasm build), `cargo leptos serve` inside the runtime
+image (keeps the toolchain and the source tree in the image), serving `site/` with
+a separate nginx (a second process to configure for no gain).
+Known limits: the image is ~deb-based and the first build is minutes (wasm + LTO);
+`JWT_SECRET` in compose is the dev value, which is fine locally and must be
+replaced before any real deployment.

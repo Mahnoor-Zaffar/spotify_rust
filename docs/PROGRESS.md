@@ -18,6 +18,8 @@ Status values: `todo` · `doing` · `done` · `cut`
 
 M7 done. The seven-milestone roadmap is complete.
 
+Post-M7: the app now has a Dockerfile, so `docker compose --profile full up -d --build` runs the whole stack, not just the infra.
+
 ## Log
 
 Newest first. One line per meaningful change, naming the files or decision touched.
