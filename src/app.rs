@@ -4,7 +4,7 @@ use crate::player::{Player, PlayerBar};
 use leptos::prelude::*;
 use leptos_meta::{provide_meta_context, MetaTags, Stylesheet, Title};
 use leptos_router::components::{Route, Router, Routes, A};
-use leptos_router::hooks::{use_navigate, use_params_map};
+use leptos_router::hooks::{use_navigate, use_params_map, use_query_map};
 use leptos_router::{ParamSegment, StaticSegment};
 use std::collections::HashSet;
 use uuid::Uuid;
@@ -405,7 +405,14 @@ fn HomePage() -> impl IntoView {
 
 #[component]
 fn SearchPage() -> impl IntoView {
-    let (query, set_query) = signal(String::new());
+    // `?q=` seeds the box, so a link into a search works (the input keeps it in
+    // sync from then on; typing does not rewrite the URL).
+    let query_map = use_query_map();
+    let (query, set_query) = signal(
+        query_map
+            .with_untracked(|params| params.get("q"))
+            .unwrap_or_default(),
+    );
     let results = Resource::new(move || query.get(), api::search);
     let (liked, saved, _) = personal_sets();
 
@@ -417,7 +424,10 @@ fn SearchPage() -> impl IntoView {
             type="search"
             placeholder="Songs, artists, albums"
             autofocus=true
-            prop:value=move || query.get()
+            // Initial only: keeps SSR HTML honest on a `?q=` deep link. The field
+            // is otherwise uncontrolled — the signal follows keystrokes, never the
+            // other way round, so a cursor is never yanked.
+            value=query.get_untracked()
             on:input=move |ev| set_query.set(event_target_value(&ev))
         />
 
