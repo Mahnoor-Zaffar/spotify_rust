@@ -570,10 +570,23 @@ input[type="range"] {
 }
 
 .grip {
-    padding: 0 2px;
+    display: flex;
+    flex-direction: column;
+    padding: 0;
     color: var(--muted);
     cursor: grab;
     user-select: none;
+}
+
+.grip .icon {
+    width: 26px;
+    height: 26px;
+    font-size: 0.9rem;
+}
+
+.grip .icon:disabled {
+    opacity: 0.35;
+    cursor: default;
 }
 
 .draggable:active .grip {

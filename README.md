@@ -10,7 +10,7 @@ This is a portfolio project: it aims at a complete, working core loop (browse �
 
 - **Browse and search** a seeded catalog of artists, albums and 52 tracks, with infinite scroll on browse and entity search (artists, albums, songs).
 - **Play** with a fixed player bar: queue, shuffle, repeat, volume, seek, resume position per track, and keyboard control.
-- **Collect**: create/rename/delete playlists, drag-reorder their tracks, like songs, save albums.
+- **Collect**: create/rename/delete playlists, reorder their tracks (drag on desktop, ↑/↓ on touch), like songs, save albums.
 - **Pages** for every artist, album and playlist; public playlists are readable signed out.
 - **Social**: follow artists and people, and see a feed of what they like, save and publish.
 - **Discover Weekly**, rebuilt weekly by a background worker from your likes and follows.

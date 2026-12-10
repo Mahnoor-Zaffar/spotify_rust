@@ -1055,6 +1055,21 @@ fn PlaylistPage() -> impl IntoView {
     let (query, set_query) = signal(String::new());
     let results = Resource::new(move || query.get(), api::search_tracks);
 
+    // Shared by drag-and-drop and the arrow buttons; the server gets the final order.
+    let apply_move = move |from: usize, to: usize| {
+        let Some(playlist) = playlist_id() else {
+            return;
+        };
+        tracks.update(|list| move_item(list, from, to));
+        let order = tracks.with_untracked(|list| list.iter().map(|t| t.id).collect::<Vec<_>>());
+        leptos::task::spawn_local(async move {
+            if let Err(e) = api::reorder_playlist(playlist, order).await {
+                notify(humanize(e));
+                set_reload.update(|n| *n += 1);
+            }
+        });
+    };
+
     view! {
         <Title text="Playlist · spotify_rust"/>
         <Suspense fallback=loading>
@@ -1089,8 +1104,9 @@ fn PlaylistPage() -> impl IntoView {
                                 }
                                     .into_any();
                             }
+                            let list_len = list.len();
                             view! {
-                                <p class="hint">"Drag a row to reorder."</p>
+                                <p class="hint">"Drag a row, or use the arrows, to reorder."</p>
                                 <ol class="tracks">
                                     {list
                                         .into_iter()
@@ -1109,24 +1125,32 @@ fn PlaylistPage() -> impl IntoView {
                                                         let Some(from) = drag_from.get_untracked() else {
                                                             return;
                                                         };
-                                                        let Some(playlist) = playlist_id() else {
-                                                            return;
-                                                        };
-                                                        tracks.update(|list| move_item(list, from, index));
                                                         drag_from.set(None);
-                                                        let order = tracks
-                                                            .with_untracked(|list| {
-                                                                list.iter().map(|track| track.id).collect::<Vec<_>>()
-                                                            });
-                                                        leptos::task::spawn_local(async move {
-                                                            if let Err(e) = api::reorder_playlist(playlist, order).await {
-                                                                notify(humanize(e));
-                                                                set_reload.update(|n| *n += 1);
-                                                            }
-                                                        });
+                                                        if from != index {
+                                                            apply_move(from, index);
+                                                        }
                                                     }
                                                 >
-                                                    <span class="grip" title="Drag to reorder">"⠿"</span>
+                                                    <span class="grip">
+                                                        <button
+                                                            class="icon"
+                                                            aria-label="Move up"
+                                                            title="Move up"
+                                                            disabled=index == 0
+                                                            on:click=move |_| apply_move(index, index.saturating_sub(1))
+                                                        >
+                                                            "↑"
+                                                        </button>
+                                                        <button
+                                                            class="icon"
+                                                            aria-label="Move down"
+                                                            title="Move down"
+                                                            disabled=index + 1 == list_len
+                                                            on:click=move |_| apply_move(index, index + 1)
+                                                        >
+                                                            "↓"
+                                                        </button>
+                                                    </span>
                                                     <button
                                                         class=move || {
                                                             if player.is_current(id) { "track-row playing" } else { "track-row" }
