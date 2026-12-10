@@ -56,6 +56,18 @@ Postgres is published on **5433** because a machine-local Postgres commonly hold
 
 Option 2 requires rustup (stable + `wasm32-unknown-unknown`) and `cargo-leptos`. On this machine `~/.cargo/bin` is added to `~/.zshrc`; non-interactive shells should `export PATH="$HOME/.cargo/bin:$PATH"` first.
 
+### Android
+
+`android/` is a Tauri 2 shell, not a native port: the app is server-rendered, so the APK opens a launcher where you enter the server URL and then loads the real app in a WebView. Build it with the Android SDK/NDK and JDK 21 (see [android/README.md](android/README.md)):
+
+```sh
+cd android
+cargo tauri android build --apk --debug --target aarch64   # phone
+cargo tauri android build --apk --debug --target x86_64    # emulator
+```
+
+Run the server reachable from the phone (`LEPTOS_SITE_ADDR=0.0.0.0:3000 cargo leptos serve`), then enter `http://<LAN IP>:3000` in the launcher (emulator: `http://10.0.2.2:3000`). Debug APKs allow cleartext HTTP; release builds need an `https://` server. See [D-023](docs/DECISIONS.md).
+
 ### Keyboard shortcuts
 
 | Key | Action |
@@ -89,6 +101,7 @@ migrations/       schema, seed catalog, collections, social, lyrics
 style/main.css
 public/           icons, manifest, service worker
 Dockerfile        multi-stage app image (see `docker compose --profile full`)
+android/          Tauri 2 Android shell (launcher + generated Gradle project)
 ```
 
 ## Roadmap

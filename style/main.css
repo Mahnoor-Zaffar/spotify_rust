@@ -382,6 +382,28 @@ input[type="range"] {
 }
 
 @media (max-width: 720px) {
+    /* Phone widths (browser or the Android shell): let the header wrap instead
+       of pushing "Account"/"API" off-screen. */
+    .topbar {
+        flex-wrap: wrap;
+        gap: 6px 16px;
+        padding: 12px 16px;
+    }
+
+    .nav {
+        flex-wrap: wrap;
+        gap: 4px 14px;
+        font-size: 0.92rem;
+    }
+
+    main {
+        padding: 24px 16px 64px;
+    }
+
+    h1 {
+        font-size: 1.8rem;
+    }
+
     .player {
         grid-template-columns: minmax(0, 1fr) auto;
         row-gap: 10px;

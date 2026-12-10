@@ -18,6 +18,7 @@ A Spotify-style music streaming app — backend and UI in Rust. Portfolio projec
 | Auth | argon2 + JWT session cookie (D-014) |
 | Audio | static files + HTTP Range; ffmpeg → HLS later |
 | PWA | manifest + network-first service worker (`public/`) |
+| Mobile | Tauri 2 Android shell in `android/` — WebView + launcher page (D-023) |
 
 No Redis, Meilisearch, Stripe, or email until a milestone needs them (see D-009).
 
@@ -44,6 +45,7 @@ migrations/         schema (0001), seed catalog (0002), collections (0003), soci
 style/main.css
 public/             static assets: icons, manifest, pwa.js, sw.js
 docker-compose.yml  Postgres + RustFS
+android/            Tauri 2 Android shell (launcher page + generated Gradle project)
 .github/workflows/  CI
 ```
 
@@ -61,6 +63,8 @@ cargo leptos serve --release              # build + serve release
 cargo test --features ssr
 cargo fmt --all --check
 cargo clippy --features ssr -- -D warnings
+
+cd android && cargo tauri android build --apk --debug --target aarch64
 ```
 
 Requires rustup (stable + `wasm32-unknown-unknown`) and `cargo-leptos`. On this machine `~/.cargo/bin` is in `~/.zshrc`; non-interactive shells must `export PATH="$HOME/.cargo/bin:$PATH"` first.

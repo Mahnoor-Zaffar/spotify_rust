@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>spotify_rust</title>
+    <style>
+      :root { color-scheme: dark; }
+      * { box-sizing: border-box; }
+      [hidden] { display: none !important; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: grid;
+        place-content: center;
+        gap: 18px;
+        padding: 24px;
+        background: #121212;
+        color: #eee;
+        font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      }
+      h1 { margin: 0; font-size: 1.6rem; }
+      p { margin: 0; color: #b3b3b3; font-size: 0.92rem; }
+      .logo {
+        width: 64px; height: 64px; border-radius: 16px;
+        background: #1db954; display: grid; place-items: center;
+      }
+      .logo svg { width: 40px; height: 40px; }
+      form, .saved { display: grid; gap: 12px; }
+      label { font-size: 0.8rem; letter-spacing: 0.08em; text-transform: uppercase; color: #b3b3b3; }
+      input {
+        width: 100%;
+        padding: 14px 12px;
+        border-radius: 10px;
+        border: 1px solid #333;
+        background: #1a1a1a;
+        color: #eee;
+        font-size: 1rem;
+      }
+      input:focus { outline: 2px solid #1db954; outline-offset: 1px; }
+      button, a.button {
+        display: block;
+        width: 100%;
+        padding: 14px 16px;
+        border: 0;
+        border-radius: 999px;
+        background: #1db954;
+        color: #08130a;
+        font: inherit;
+        font-weight: 600;
+        text-align: center;
+        text-decoration: none;
+        cursor: pointer;
+      }
+      button.secondary, a.secondary {
+        background: transparent;
+        color: #eee;
+        box-shadow: inset 0 0 0 1px #444;
+        font-weight: 500;
+      }
+      .error { color: #ff8a8a; font-size: 0.9rem; }
+      code { color: #ddd; }
+    </style>
+  </head>
+  <body>
+    <div class="logo" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="#08130a" stroke-width="2.2" stroke-linecap="round">
+        <path d="M4 9c4.5-1.6 9-1 12.5 1.5" />
+        <path d="M5 13c3.6-1.2 7.3-.8 10.2 1.2" />
+        <path d="M6 17c2.8-.9 5.6-.6 7.8.9" />
+      </svg>
+    </div>
+    <h1>spotify_rust</h1>
+    <p>The Android shell opens the app from your own server. Both devices have to be on the same network, and the server must listen on <code>0.0.0.0</code>.</p>
+
+    <p class="error" id="error" role="alert" hidden></p>
+
+    <form id="form" hidden>
+      <label for="url">Server URL</label>
+      <input id="url" name="url" inputmode="url" autocomplete="off"
+             placeholder="http://192.168.1.20:3000" />
+      <button type="submit">Save and open</button>
+      <p>Run <code>LEPTOS_SITE_ADDR=0.0.0.0:3000 cargo leptos serve</code>, then use this computer's LAN address.</p>
+    </form>
+
+    <div class="saved" id="saved" hidden>
+      <p id="target"></p>
+      <a class="button" id="open" href="#">Open</a>
+      <button class="secondary" type="button" id="change">Change server</button>
+    </div>
+
+    <script>
+      const KEY = "spotify_rust.server";
+      const form = document.getElementById("form");
+      const saved = document.getElementById("saved");
+      const input = document.getElementById("url");
+      const error = document.getElementById("error");
+
+      function clean(value) {
+        const url = value.trim().replace(/\/+$/, "");
+        if (!/^https?:\/\/[^\s]+$/i.test(url)) return null;
+        return url;
+      }
+
+      function render() {
+        const stored = clean(localStorage.getItem(KEY) || "");
+        input.value = stored || "";
+        form.hidden = Boolean(stored);
+        saved.hidden = !stored;
+        if (stored) {
+          document.getElementById("target").textContent = stored;
+          document.getElementById("open").href = stored;
+        }
+        input.focus();
+      }
+
+      form.addEventListener("submit", (event) => {
+        event.preventDefault();
+        const url = clean(input.value);
+        if (!url) {
+          error.hidden = false;
+          error.textContent = "Enter a full URL, for example http://192.168.1.20:3000";
+          return;
+        }
+        error.hidden = true;
+        localStorage.setItem(KEY, url);
+        location.href = url;
+      });
+
+      document.getElementById("change").addEventListener("click", () => {
+        localStorage.removeItem(KEY);
+        render();
+      });
+
+      render();
+    </script>
+  </body>
+</html>

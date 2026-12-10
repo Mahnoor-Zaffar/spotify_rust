@@ -1,0 +1,18 @@
+[package]
+name = "spotify_rust_android"
+version = "0.1.0"
+description = "Android shell for the spotify_rust web app"
+edition = "2021"
+
+# Standalone crate: the root package is the Leptos app, this is only the shell.
+[workspace]
+
+[lib]
+name = "spotify_rust_android_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }

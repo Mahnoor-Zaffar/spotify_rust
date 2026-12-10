@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/android-schema.json",
+  "identifier": "default",
+  "description": "The shell needs no IPC: the launcher is plain HTML and the app is remote.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

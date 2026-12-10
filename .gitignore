@@ -9,3 +9,10 @@
 # macOS / editor
 .DS_Store
 .idea/
+
+# Android shell build output (the gradle project itself is committed)
+/android/src-tauri/target
+/android/src-tauri/gen/schemas
+/android/src-tauri/gen/android/app/build
+/android/src-tauri/gen/android/build
+/android/src-tauri/gen/android/.gradle

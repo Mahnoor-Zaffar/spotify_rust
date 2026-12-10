@@ -24,6 +24,10 @@ Post-M7: the app now has a Dockerfile, so `docker compose --profile full up -d -
 
 Newest first. One line per meaningful change, naming the files or decision touched.
 
+- 2026-12-10 — Android shell: `android/` Tauri 2 project (standalone workspace), a launcher page that stores and validates the server URL, generated icons from `public/icon.svg`, `cargo tauri android init` + aarch64 debug APK (`app-universal-debug.apk`, 128 MB, minSdk 24, INTERNET + ACCESS_LOCAL_NETWORK). `android/README.md` documents the toolchain, build commands, adb install and the `LEPTOS_SITE_ADDR=0.0.0.0` requirement; `Dockerfile`/`.gitignore` untouched. See D-023.
+- 2026-12-10 — Toolchain: NDK 29.0.14033849, four Android Rust targets, tauri-cli 2.13.0 (JDK 21 from Android Studio).
+- 2026-12-10 — Verified the shell on the `Medium_Phone_API_36.1` emulator (x86_64 debug APK, `adb install`, launcher → `http://10.0.2.2:3000`) and fixed two things it exposed: the launcher's `display: grid` defeated `[hidden]`, and the header overflowed phone widths, so `style/main.css`'s 720px breakpoint now wraps the topbar/nav and trims padding. Album page, stream and player all work inside the WebView.
+
 - 2026-12-09 — Backfilled the M6/M7/image log entries below: the earlier replace-based doc edits matched nothing, and only the milestone table and `DECISIONS.md` landed.
 - 2026-12-09 — Search deep links: `/search?q=atlas` seeds the input and renders results server-side; the field stays uncontrolled so keystrokes are never rewritten. Found while testing M7.
 - 2026-12-08 — App image: multi-stage `Dockerfile` (rust:1-bookworm builds SSR + WASM via cargo-leptos, debian-slim runs the binary plus `site/`), `.dockerignore`, and an `app` service behind the `full` profile wired to `postgres`/`rustfs` by service name; plain `docker compose up -d` stays infra only so `cargo leptos watch` keeps port 3000. Verified with curl (health/docs/manifest/sw, login, library/feed/discover, lyrics, 206 + Content-Range streaming) and a browser play. See D-022.

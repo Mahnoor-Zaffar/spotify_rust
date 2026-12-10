@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">"spotify_rust"</string>
+    <string name="main_activity_title">"spotify_rust"</string>
+</resources>

@@ -233,3 +233,25 @@ a separate nginx (a second process to configure for no gain).
 Known limits: the image is ~deb-based and the first build is minutes (wasm + LTO);
 `JWT_SECRET` in compose is the dev value, which is fine locally and must be
 replaced before any real deployment.
+
+## D-023 — Android ships as a Tauri shell, not a native port
+accepted · 2026-12-10
+The app is server-rendered: pages need axum, data needs Postgres and RustFS. An
+APK therefore cannot contain it. `android/` is a Tauri 2 WebView whose bundled
+frontend is one launcher page (`android/dist/index.html`): it stores the server
+URL in `localStorage`, validates it, and navigates the same WebView there. No IPC,
+no plugins, one capability granting `core:default` to the window. The shell crate
+is its own workspace (`android/src-tauri/Cargo.toml` has an empty `[workspace]`),
+so the root Leptos package stays the only member of the main workspace.
+Debug APKs allow cleartext HTTP (`usesCleartextTraffic` is a Tauri template
+placeholder, true for debug, false for release), which is what makes a laptop on
+the same Wi-Fi usable as the backend; release builds require HTTPS.
+Why: it keeps the Rust-only identity (Tauri, not Kotlin), produces a real
+sideloadable `.apk`, and needs no rewrite of any server function.
+Rejected: a Kotlin WebView wrapper (breaks the all-Rust claim for ~40 lines),
+porting the backend to SQLite on device (every `#[server]` fn would need a second
+implementation), a PWA-only answer (Android requires HTTPS for the install prompt,
+so it could not point at a LAN server).
+Known limits: the APK is a shell for a server — offline it shows the launcher, not
+a catalog; the URL is entered once (changeable via the button); debug builds are
+debug-signed and ~128 MB, so this is a demo installer, not a store build.
