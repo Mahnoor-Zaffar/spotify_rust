@@ -382,8 +382,8 @@ input[type="range"] {
 }
 
 @media (max-width: 720px) {
-    /* Phone widths (browser or the Android shell): let the header wrap instead
-       of pushing "Account"/"API" off-screen. */
+    /* Phone widths (browser or the Android shell): wrap the header, stack row
+       meta under the title, and leave room for the taller player bar. */
     .topbar {
         flex-wrap: wrap;
         gap: 6px 16px;
@@ -397,7 +397,97 @@ input[type="range"] {
     }
 
     main {
-        padding: 24px 16px 64px;
+        padding: 24px 16px 190px;
+    }
+
+    /* The player is ~166px tall at this width; the queue popup has to clear it. */
+    .queue {
+        right: 8px;
+        bottom: 186px;
+        width: auto;
+        left: 8px;
+    }
+
+    /* One row of chips plus the volume slider does not fit, so the slider wraps. */
+    .extras {
+        flex-wrap: wrap;
+    }
+
+    .volume {
+        flex: 1 1 120px;
+        width: auto;
+    }
+
+    /* The action buttons eat the row's width; wrap the name instead of cutting it. */
+    .row .track-title,
+    .row .track-meta {
+        white-space: normal;
+    }
+
+    /* Rows with a meta line (saved albums, feed items) stack it under the title so
+       the name keeps the full column and the buttons sit on the right. */
+    .row:has(.track-meta) {
+        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-areas:
+            "title actions"
+            "meta actions";
+        row-gap: 2px;
+    }
+
+    .row:has(.track-meta) > .track-title {
+        grid-area: title;
+    }
+
+    .row:has(.track-meta) > .track-meta {
+        grid-area: meta;
+    }
+
+    .row:has(.track-meta) > :not(.track-title):not(.track-meta) {
+        grid-column: 2;
+    }
+
+    /* Album and track rows keep their desktop columns, which squeezes titles to
+       "After the Storm …". Stack the meta under the title instead. */
+    .albums li {
+        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-areas:
+            "title save"
+            "meta save";
+        row-gap: 2px;
+    }
+
+    .albums li .album-title {
+        grid-area: title;
+    }
+
+    .albums li .album-meta {
+        grid-area: meta;
+    }
+
+    .albums li .chip {
+        grid-area: save;
+        align-self: center;
+    }
+
+    .track-row {
+        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-areas:
+            "title time"
+            "meta time";
+        row-gap: 2px;
+    }
+
+    .track-row .track-title {
+        grid-area: title;
+    }
+
+    .track-row .track-meta {
+        grid-area: meta;
+    }
+
+    .track-row .track-time {
+        grid-area: time;
+        align-self: center;
     }
 
     h1 {
