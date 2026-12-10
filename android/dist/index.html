@@ -78,6 +78,7 @@
     <form id="form" hidden>
       <label for="url">Server URL</label>
       <input id="url" name="url" inputmode="url" autocomplete="off"
+             autocapitalize="off" autocorrect="off" spellcheck="false"
              placeholder="http://192.168.1.20:3000" />
       <button type="submit">Save and open</button>
       <p>Run <code>LEPTOS_SITE_ADDR=0.0.0.0:3000 cargo leptos serve</code>, then use this computer's LAN address.</p>
@@ -97,7 +98,11 @@
       const error = document.getElementById("error");
 
       function clean(value) {
-        const url = value.trim().replace(/\/+$/, "");
+        const url = value
+          .trim()
+          .replace(/\/+$/, "")
+          // Android keyboards capitalise the first letter; schemes are case-insensitive.
+          .replace(/^(https?):\/\//i, (_, scheme) => scheme.toLowerCase() + "://");
         if (!/^https?:\/\/[^\s]+$/i.test(url)) return null;
         return url;
       }
