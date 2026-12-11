@@ -24,6 +24,8 @@ Post-M7: the app now has a Dockerfile, so `docker compose --profile full up -d -
 
 Newest first. One line per meaningful change, naming the files or decision touched.
 
+- 2026-12-11 — Router tests: router assembly moved from `main` to `src/server.rs` so tests and the binary share it; five `tower::oneshot` cases cover `/health`, `/api/openapi.json`, `/docs`, `/api/cover/{id}` (valid + rejected) and `/api/stream/nope` (400), using `AppState::for_tests` with a lazy pool so CI needs no Postgres or RustFS. Found and fixed `/api/openapi.json` being served as `text/plain`. 16 tests total. See D-026.
+
 - 2026-12-11 — Generated cover art: `src/cover.rs` serves deterministic 300×300 SVGs at `GET /api/cover/{id}` (id validated, `image/svg+xml`, immutable cache, 11th unit test); browse/search album rows, the album and artist headers, saved albums, followed artists and the player bar now show them, which required `Track::album_id` in `models.rs` and all seven track queries. Verified desktop and 390px screenshots; the saved-album row needed `.row:has(.cover)` grid rules because the phone `.row:has(.track-meta)` column rule was squeezing the cover to zero. See D-025.
 
 - 2026-12-10 — Android shell: `android/` Tauri 2 project (standalone workspace), a launcher page that stores and validates the server URL, generated icons from `public/icon.svg`, `cargo tauri android init` + aarch64 debug APK (`app-universal-debug.apk`, 128 MB, minSdk 24, INTERNET + ACCESS_LOCAL_NETWORK). `android/README.md` documents the toolchain, build commands, adb install and the `LEPTOS_SITE_ADDR=0.0.0.0` requirement; `Dockerfile`/`.gitignore` untouched. See D-023.

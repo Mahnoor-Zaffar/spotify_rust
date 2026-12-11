@@ -306,3 +306,28 @@ rows on browse/search, plus the album and artist headers, library rows and the
 player bar show it, while individual track rows stay text (the album header
 already carries the art). When licensed art arrives, add an `artwork_url` column
 and prefer it in the same `<img>` sources.
+
+## D-026 — Router tests against a lazy pool, content type fixed
+accepted · 2026-12-11
+The test suite covered pure functions (WAV bytes, JWT, password hashing, playlist
+move) but nothing exercised the axum router: a broken route table, a handler that
+panicked before touching the database, or a wrong response header would only show
+up in a browser. `src/server.rs` now owns router assembly (`router(state)`), so
+`main` and the tests build the same router. Five `#[tokio::test]` cases drive it
+with `tower::ServiceExt::oneshot`: health, the OpenAPI document, the `/docs` page,
+the cover route (including a rejected id and a repeat request), and
+`/api/stream/nope` returning 400 from the UUID extractor.
+
+Why a lazy pool: `AppState::for_tests` uses `PgPoolOptions::connect_lazy`, which
+never dials, and `Storage::connect`, which only builds a client. The tested routes
+therefore need no Postgres and no RustFS, so CI stays dependency-free. Rejected:
+starting a database in CI for five routes — the SQL-backed routes (login cookie,
+Range streaming) still need a live stack and are not covered.
+
+The OpenAPI handler returned `String`, which axum serves as `text/plain`; the
+test caught it and `spec()` now returns `application/json`. That is a real fix,
+not a test-only tweak.
+
+Known limit: server functions, SQL and auth cookies are still untested. When that
+matters, add a CI Postgres service and drive `login` -> cookie -> `session_user`
+through the same router.

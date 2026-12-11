@@ -2,7 +2,8 @@
 //! document and a self-contained HTML view, both built from one table so the
 //! two cannot drift.
 
-use axum::response::Html;
+use axum::http::header;
+use axum::response::{Html, IntoResponse};
 
 struct Endpoint {
     method: &'static str,
@@ -41,7 +42,7 @@ create_playlist, rename_playlist, delete_playlist, add_to_playlist, remove_from_
 reorder_playlist, set_liked, set_album_saved, set_artist_followed, set_user_followed, \
 set_playlist_public, feed, discover_weekly";
 
-pub async fn spec() -> String {
+pub async fn spec() -> impl IntoResponse {
     let paths = ENDPOINTS
         .iter()
         .map(|endpoint| {
@@ -53,10 +54,11 @@ pub async fn spec() -> String {
         .collect::<Vec<_>>()
         .join(",");
 
-    format!(
+    let body = format!(
         r#"{{"openapi":"3.1.0","info":{{"title":"spotify_rust","version":"0.1.0","description":"Server functions are POSTed to /api/<function><build-hash> with a url-encoded body (JSON for reorder_playlist) and reply with JSON. Functions: {}."}},"paths":{{{}}}}}"#,
         SERVER_FNS, paths
-    )
+    );
+    ([(header::CONTENT_TYPE, "application/json")], body)
 }
 
 pub async fn html() -> Html<String> {

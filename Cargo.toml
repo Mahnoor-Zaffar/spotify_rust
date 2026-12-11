@@ -53,6 +53,10 @@ ssr = [
     "leptos_router/ssr",
 ]
 
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"
+
 # Size-optimized WASM bundle for release
 [profile.wasm-release]
 inherits = "release"

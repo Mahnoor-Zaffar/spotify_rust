@@ -40,7 +40,8 @@ src/cover.rs        GET /api/cover/:id — deterministic SVG artwork (ssr only)
 src/stream.rs       GET /api/stream/:id — Range-aware audio proxy (ssr only)
 src/worker.rs       background jobs: Discover Weekly recompute (startup + weekly, ssr only)
 src/openapi.rs      OpenAPI 3.1 doc + /docs page (ssr only)
-src/main.rs         axum server, /health, /api
+src/main.rs         entry point: state, worker, bind
+src/server.rs       router assembly + route-level tests (ssr only)
 src/lib.rs          module tree + WASM hydration entry
 migrations/         schema (0001), seed catalog (0002), collections (0003), social (0004), lyrics (0005)
 style/main.css
@@ -82,4 +83,4 @@ This repo's memory lives in `docs/`, not in chat history. Update it in the same 
 
 ## Current state
 
-M7 done (2026-12-08): lyrics panel, keyboard shortcuts, PWA manifest + service worker, `/docs` + `/api/openapi.json`, placeholder lyrics and a demo seed at startup, rewritten README. 9 unit tests. The seven-milestone roadmap is complete; next is whatever the README's "what you can do" list does not yet cover.
+M7 done (2026-12-08): lyrics panel, keyboard shortcuts, PWA manifest + service worker, `/docs` + `/api/openapi.json`, placeholder lyrics and a demo seed at startup, rewritten README. 16 tests (11 unit + 5 router). The seven-milestone roadmap is complete; next is whatever the README's "what you can do" list does not yet cover.

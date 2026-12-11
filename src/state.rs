@@ -24,6 +24,22 @@ impl axum::extract::FromRef<AppState> for LeptosOptions {
     }
 }
 
+#[cfg(test)]
+impl AppState {
+    /// Router tests only: a lazy pool that never dials, and a storage client
+    /// that never signs a request. Nothing behind it is reachable.
+    pub(crate) async fn for_tests(leptos_options: LeptosOptions) -> Self {
+        Self {
+            leptos_options,
+            db: PgPoolOptions::new()
+                .connect_lazy("postgres://test:test@localhost/test")
+                .expect("lazy pool"),
+            jwt_secret: b"test".to_vec().into(),
+            storage: Storage::connect().await,
+        }
+    }
+}
+
 impl AppState {
     /// Connects, runs migrations, and returns the state. Panics with a readable
     /// message when Postgres is missing — `docker compose up -d` is the fix.
