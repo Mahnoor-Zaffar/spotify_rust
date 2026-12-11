@@ -107,8 +107,47 @@ a:hover {
 }
 
 .albums li {
-    grid-template-columns: 1fr auto auto;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
     border-bottom: 1px solid var(--line);
+}
+
+.cover {
+    display: block;
+    width: 44px;
+    height: 44px;
+    border-radius: 4px;
+    flex: none;
+    background: var(--panel);
+    object-fit: cover;
+}
+
+.cover.xl {
+    width: 160px;
+    height: 160px;
+    border-radius: 10px;
+}
+
+.cover.round {
+    border-radius: 50%;
+}
+
+.cover.hidden {
+    display: none;
+}
+
+.page-head {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    margin: 0 0 1.5rem;
+}
+
+.page-head > div {
+    min-width: 0;
+}
+
+.page-head h1 {
+    margin: 0 0 0.5rem;
 }
 
 .tracks li {
@@ -242,8 +281,20 @@ main {
 
 .now-playing {
     display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+}
+
+.np-text {
+    display: flex;
     flex-direction: column;
     min-width: 0;
+}
+
+/* Rows that carry a cover need one more column than the text-only rows. */
+.row:has(.cover) {
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
 }
 
 .np-title,
@@ -442,18 +493,22 @@ input[type="range"] {
         grid-area: meta;
     }
 
-    .row:has(.track-meta) > :not(.track-title):not(.track-meta) {
+    .row:has(.track-meta) > :not(.track-title):not(.track-meta):not(.cover) {
         grid-column: 2;
     }
 
     /* Album and track rows keep their desktop columns, which squeezes titles to
        "After the Storm …". Stack the meta under the title instead. */
     .albums li {
-        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-columns: auto minmax(0, 1fr) auto;
         grid-template-areas:
-            "title save"
-            "meta save";
+            "cover title save"
+            "cover meta save";
         row-gap: 2px;
+    }
+
+    .albums li .cover {
+        grid-area: cover;
     }
 
     .albums li .album-title {
@@ -462,6 +517,41 @@ input[type="range"] {
 
     .albums li .album-meta {
         grid-area: meta;
+    }
+
+    .cover.xl {
+        width: 104px;
+        height: 104px;
+    }
+
+    /* Cover column stays fixed; title and meta stack beside it. */
+    .row:has(.cover) {
+        grid-template-columns: auto minmax(0, 1fr) auto;
+        grid-template-areas:
+            "cover title actions"
+            "cover meta actions";
+        row-gap: 2px;
+    }
+
+    .row:has(.cover) > .cover {
+        grid-area: cover;
+    }
+
+    .row:has(.cover) > .track-title {
+        grid-area: title;
+    }
+
+    .row:has(.cover) > .track-meta {
+        grid-area: meta;
+    }
+
+    .row:has(.cover) > :not(.cover):not(.track-title):not(.track-meta) {
+        grid-column: 3;
+    }
+
+    .page-head {
+        align-items: flex-start;
+        gap: 14px;
     }
 
     .albums li .chip {

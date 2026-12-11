@@ -280,3 +280,29 @@ the object keys end in `.mp3` while the bodies are WAV (the `Content-Type` the
 stream proxy returns is what browsers use). When licensed media arrives, upload
 real files under the same keys, then add HLS with hls.js if adaptive streaming
 is ever wanted.
+
+## D-025 — Generated SVG cover art, keyed by id
+accepted · 2026-12-11
+Every page was text only: the catalog had no artwork column and no image assets,
+so browse, album, artist, library and the player bar had nothing to show. The
+seeded catalog cannot ship licensed covers, so `GET /api/cover/{id}` returns an
+SVG drawn from a hash of the id (hue pair, three translucent circles on a
+gradient). `src/cover.rs` validates the id, sets `image/svg+xml` and a one-year
+immutable cache; the client points an `<img class="cover">` at an album id (track
+rows, album header, saved albums), an artist id (artist header, followed artists)
+or the track's album id (player bar).
+
+Consequence: `models::Track` gained `album_id` so the player bar can show the
+album's art instead of the track's own, which would have produced a different
+picture on the album page and in the bar. All seven track queries select `al.id`.
+
+Why not files on disk or a CSS gradient: the SVG route needs no storage, no build
+assets and no new dependency, and one id keeps art stable across reloads. Why not
+a real image crate: the pictures are abstract placeholders; 500 bytes of SVG
+beats encoding a PNG at startup.
+
+Known limits: the art is abstract and identical for the same id forever; album
+rows on browse/search, plus the album and artist headers, library rows and the
+player bar show it, while individual track rows stay text (the album header
+already carries the art). When licensed art arrives, add an `artwork_url` column
+and prefer it in the same `<img>` sources.

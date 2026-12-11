@@ -274,6 +274,14 @@ fn album_list(albums: Vec<Album>, saved: Option<RwSignal<HashSet<Uuid>>>) -> imp
                     let artist_id = album.artist_id;
                     view! {
                         <li>
+                            <img
+                                class="cover"
+                                src=format!("/api/cover/{id}")
+                                alt=""
+                                width="44"
+                                height="44"
+                                loading="lazy"
+                            />
                             <span class="album-title">
                                 <A href=format!("/albums/{id}")>{album.title}</A>
                             </span>
@@ -523,6 +531,15 @@ fn ArtistPage() -> impl IntoView {
                     let artist_id = detail.artist.id;
                     view! {
                         <Title text=format!("{} · spotify_rust", detail.artist.name)/>
+                        <div class="page-head">
+                        <img
+                            class="cover xl round"
+                            src=format!("/api/cover/{artist_id}")
+                            alt=""
+                            width="160"
+                            height="160"
+                        />
+                        <div>
                         <h1>{detail.artist.name}</h1>
                         <p>
                             <button
@@ -556,6 +573,8 @@ fn ArtistPage() -> impl IntoView {
                                 }}
                             </button>
                         </p>
+                        </div>
+                        </div>
 
                         <section>
                             <h2>"Albums"</h2>
@@ -603,6 +622,15 @@ fn AlbumPage() -> impl IntoView {
                     let queue = detail.tracks.clone();
                     view! {
                         <Title text=format!("{} · spotify_rust", album.title)/>
+                        <div class="page-head">
+                        <img
+                            class="cover xl"
+                            src=format!("/api/cover/{album_id}")
+                            alt=""
+                            width="160"
+                            height="160"
+                        />
+                        <div>
                         <h1>{album.title.clone()}</h1>
                         <p class="album-meta">
                             <A href=format!("/artists/{artist_id}")>{album.artist.clone()}</A>
@@ -640,6 +668,8 @@ fn AlbumPage() -> impl IntoView {
                                 "Play"
                             </button>
                         </p>
+                        </div>
+                        </div>
                         {track_list(detail.tracks, Some(liked))}
                     }
                         .into_any()
@@ -853,6 +883,14 @@ fn LibraryPage() -> impl IntoView {
                                             let id = album.id;
                                             view! {
                                                 <li class="row">
+                                                    <img
+                                                        class="cover"
+                                                        src=format!("/api/cover/{id}")
+                                                        alt=""
+                                                        width="44"
+                                                        height="44"
+                                                        loading="lazy"
+                                                    />
                                                     <span class="track-title">{album.title}</span>
                                                     <span class="track-meta">
                                                         {album.artist}" · "{album.released_year}
@@ -898,6 +936,14 @@ fn LibraryPage() -> impl IntoView {
                                         .map(|artist| {
                                             view! {
                                                 <li class="row">
+                                                    <img
+                                                        class="cover round"
+                                                        src=format!("/api/cover/{}", artist.id)
+                                                        alt=""
+                                                        width="44"
+                                                        height="44"
+                                                        loading="lazy"
+                                                    />
                                                     <span class="track-title">
                                                         <A href=format!("/artists/{}", artist.id)>
                                                             {artist.name}

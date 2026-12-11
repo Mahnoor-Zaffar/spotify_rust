@@ -10,6 +10,7 @@ pub struct Track {
     pub title: String,
     pub artist: String,
     pub album: String,
+    pub album_id: Uuid,
     pub duration_ms: i32,
 }
 

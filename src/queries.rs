@@ -7,12 +7,15 @@ use crate::models::{
 use sqlx::{PgPool, Result};
 use uuid::Uuid;
 
-fn to_track((id, title, artist, album, duration_ms): (Uuid, String, String, String, i32)) -> Track {
+fn to_track(
+    (id, title, artist, album, album_id, duration_ms): (Uuid, String, String, String, Uuid, i32),
+) -> Track {
     Track {
         id,
         title,
         artist,
         album,
+        album_id,
         duration_ms,
     }
 }
@@ -44,8 +47,8 @@ pub async fn albums(db: &PgPool) -> Result<Vec<Album>> {
 
 /// One page of the whole catalog, in a stable order so offsets do not repeat rows.
 pub async fn tracks_page(db: &PgPool, offset: i64, limit: i64) -> Result<Vec<Track>> {
-    let rows: Vec<(Uuid, String, String, String, i32)> = sqlx::query_as(
-        "select t.id, t.title, ar.name, al.title, t.duration_ms
+    let rows: Vec<(Uuid, String, String, String, Uuid, i32)> = sqlx::query_as(
+        "select t.id, t.title, ar.name, al.title, al.id, t.duration_ms
          from tracks t
          join artists ar on ar.id = t.artist_id
          join albums al on al.id = t.album_id
@@ -85,8 +88,8 @@ pub async fn albums_by_artist(db: &PgPool, artist: Uuid) -> Result<Vec<Album>> {
 }
 
 pub async fn tracks_by_artist(db: &PgPool, artist: Uuid) -> Result<Vec<Track>> {
-    let rows: Vec<(Uuid, String, String, String, i32)> = sqlx::query_as(
-        "select t.id, t.title, ar.name, al.title, t.duration_ms
+    let rows: Vec<(Uuid, String, String, String, Uuid, i32)> = sqlx::query_as(
+        "select t.id, t.title, ar.name, al.title, al.id, t.duration_ms
          from tracks t
          join artists ar on ar.id = t.artist_id
          join albums al on al.id = t.album_id
@@ -115,8 +118,8 @@ pub async fn album(db: &PgPool, id: Uuid) -> Result<Option<Album>> {
 }
 
 pub async fn tracks_by_album(db: &PgPool, album: Uuid) -> Result<Vec<Track>> {
-    let rows: Vec<(Uuid, String, String, String, i32)> = sqlx::query_as(
-        "select t.id, t.title, ar.name, al.title, t.duration_ms
+    let rows: Vec<(Uuid, String, String, String, Uuid, i32)> = sqlx::query_as(
+        "select t.id, t.title, ar.name, al.title, al.id, t.duration_ms
          from tracks t
          join artists ar on ar.id = t.artist_id
          join albums al on al.id = t.album_id
@@ -161,8 +164,8 @@ pub async fn search_albums(db: &PgPool, needle: &str) -> Result<Vec<Album>> {
 }
 
 pub async fn search_tracks(db: &PgPool, needle: &str) -> Result<Vec<Track>> {
-    let rows: Vec<(Uuid, String, String, String, i32)> = sqlx::query_as(
-        "select t.id, t.title, ar.name, al.title, t.duration_ms
+    let rows: Vec<(Uuid, String, String, String, Uuid, i32)> = sqlx::query_as(
+        "select t.id, t.title, ar.name, al.title, al.id, t.duration_ms
          from tracks t
          join artists ar on ar.id = t.artist_id
          join albums al on al.id = t.album_id
@@ -301,8 +304,8 @@ pub async fn playlist(db: &PgPool, user: Uuid, id: Uuid) -> Result<Option<Playli
 }
 
 async fn playlist_tracks(db: &PgPool, id: Uuid) -> Result<Vec<Track>> {
-    let rows: Vec<(Uuid, String, String, String, i32)> = sqlx::query_as(
-        "select t.id, t.title, ar.name, al.title, t.duration_ms
+    let rows: Vec<(Uuid, String, String, String, Uuid, i32)> = sqlx::query_as(
+        "select t.id, t.title, ar.name, al.title, al.id, t.duration_ms
          from playlist_tracks pt
          join tracks t on t.id = pt.track_id
          join artists ar on ar.id = t.artist_id
@@ -433,8 +436,8 @@ pub async fn reorder_playlist(
 }
 
 pub async fn liked_tracks(db: &PgPool, user: Uuid) -> Result<Vec<Track>> {
-    let rows: Vec<(Uuid, String, String, String, i32)> = sqlx::query_as(
-        "select t.id, t.title, ar.name, al.title, t.duration_ms
+    let rows: Vec<(Uuid, String, String, String, Uuid, i32)> = sqlx::query_as(
+        "select t.id, t.title, ar.name, al.title, al.id, t.duration_ms
          from liked_tracks l
          join tracks t on t.id = l.track_id
          join artists ar on ar.id = t.artist_id
@@ -708,8 +711,8 @@ pub async fn feed(db: &PgPool, user: Uuid) -> Result<Vec<FeedItem>> {
 }
 
 pub async fn discover_weekly(db: &PgPool, user: Uuid) -> Result<Vec<Track>> {
-    let rows: Vec<(Uuid, String, String, String, i32)> = sqlx::query_as(
-        "select t.id, t.title, ar.name, al.title, t.duration_ms
+    let rows: Vec<(Uuid, String, String, String, Uuid, i32)> = sqlx::query_as(
+        "select t.id, t.title, ar.name, al.title, al.id, t.duration_ms
          from discover_weekly d
          join tracks t on t.id = d.track_id
          join artists ar on ar.id = t.artist_id

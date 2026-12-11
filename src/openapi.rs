@@ -23,6 +23,11 @@ const ENDPOINTS: &[Endpoint] = &[
     },
     Endpoint {
         method: "get",
+        path: "/api/cover/{id}",
+        summary: "Deterministic SVG artwork for an album, artist or track id.",
+    },
+    Endpoint {
+        method: "get",
         path: "/api/openapi.json",
         summary: "This document.",
     },

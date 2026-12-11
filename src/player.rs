@@ -441,6 +441,21 @@ pub fn PlayerBar() -> impl IntoView {
 
         <div class="player">
             <div class="now-playing">
+                <img
+                    class=move || {
+                        if player.current().is_some() { "cover" } else { "cover hidden" }
+                    }
+                    src=move || {
+                        player
+                            .current()
+                            .map(|track| format!("/api/cover/{}", track.album_id))
+                            .unwrap_or_else(|| "data:,".to_string())
+                    }
+                    alt=""
+                    width="44"
+                    height="44"
+                />
+                <div class="np-text">
                 <span class="np-title">
                     {move || {
                         player
@@ -457,6 +472,7 @@ pub fn PlayerBar() -> impl IntoView {
                             .unwrap_or_default()
                     }}
                 </span>
+                </div>
             </div>
 
             <div class="transport">

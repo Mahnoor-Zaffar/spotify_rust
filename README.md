@@ -2,7 +2,7 @@
 
 A Spotify-style music streaming app — backend and UI in Rust. One axum binary serves the catalog API, audio streaming, server-rendered pages, and the WASM client.
 
-This is a portfolio project: it aims at a complete, working core loop (browse → play → collect → discover), not a feature-parity checklist. Everything runs locally with `docker compose up -d`; each track's audio is generated at its catalogue duration (so seeking and resume behave like real media) and the lyrics are placeholder text, so the product works end to end without licensed media.
+This is a portfolio project: it aims at a complete, working core loop (browse → play → collect → discover), not a feature-parity checklist. Everything runs locally with `docker compose up -d`; each track's audio is generated at its catalogue duration (so seeking and resume behave like real media), the cover art is generated per id, and the lyrics are placeholder text, so the product works end to end without licensed media.
 
 > **Status: M7 complete.** The seven-milestone roadmap is done — see [docs/PROGRESS.md](docs/PROGRESS.md) for what each one shipped and [docs/DECISIONS.md](docs/DECISIONS.md) for why.
 
