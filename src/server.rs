@@ -144,14 +144,13 @@ mod tests {
         assert_eq!(get("/api/stream/nope").await.0, StatusCode::BAD_REQUEST);
     }
 
-    /// One migrated database and S3 client for both integration tests: running
-    /// migrations concurrently from two tests can race.
+    /// A fresh connection pool and S3 client per test. They must not be shared:
+    /// each `#[tokio::test]` has its own runtime, and an SDK client captured by
+    /// the first test fails on the second ("Tokio context is being shutdown").
+    /// Migrations hold a Postgres advisory lock, so running them concurrently is
+    /// safe.
     async fn integration() -> Option<AppState> {
-        static STATE: tokio::sync::OnceCell<Option<AppState>> = tokio::sync::OnceCell::const_new();
-        STATE
-            .get_or_init(|| async { AppState::for_integration(options()).await })
-            .await
-            .clone()
+        AppState::for_integration(options()).await
     }
 
     macro_rules! skip_without_db {
