@@ -16,7 +16,7 @@ A Spotify-style music streaming app — backend and UI in Rust. Portfolio projec
 | Frontend | Leptos SSR + WASM, built with cargo-leptos |
 | Files | RustFS locally (S3 API) |
 | Auth | argon2 + JWT session cookie (D-014) |
-| Audio | static files + HTTP Range; ffmpeg → HLS later |
+| Audio | generated WAV per track at its real duration + HTTP Range; HLS deferred (D-024) |
 | PWA | manifest + network-first service worker (`public/`) |
 | Mobile | Tauri 2 Android shell in `android/` — WebView + launcher page (D-023) |
 

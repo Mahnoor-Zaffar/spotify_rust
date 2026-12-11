@@ -255,3 +255,28 @@ so it could not point at a LAN server).
 Known limits: the APK is a shell for a server — offline it shows the launcher, not
 a catalog; the URL is entered once (changeable via the button); debug builds are
 debug-signed and ~128 MB, so this is a demo installer, not a store build.
+
+## D-024 — Generated audio per track, HLS stays deferred
+accepted · 2026-12-11
+Every seeded track used to stream the same 20-second 8 kHz tone while its catalog
+entry claimed 2:38–5:31, so the progress bar, the duration label and the resume
+position were all lying. `storage::track_wav(duration_ms, seed)` now synthesises
+an 8-bit mono WAV that lasts exactly the track's `duration_ms`: a minor-pentatonic
+walk over a slow root, half a second of fade at the end, pitch derived from a hash
+of the object key so a track always sounds the same. `state::seed_audio` uploads it
+when the object is missing or its size does not match the expected length, which
+also replaces the old 20-second objects in an existing bucket.
+Why: the visible bug was duration, not codec. The existing `/api/stream/:id`
+Range proxy already seeks and resumes correctly, so one generated file per track
+fixes playback end to end with no new runtime dependency.
+Rejected: ffmpeg + HLS now — Chrome and the Android WebView have no native HLS,
+so it needs hls.js vendored into the WASM client plus a transcode step for no
+visible gain on a single-bitrate LAN server. ffmpeg would also become a runtime
+dependency of the seeding path (and of the container) just to encode tones.
+Also rejected: shortening the catalog durations to 20 seconds — that hides the
+mismatch instead of fixing it.
+Known limits: the audio is still synthetic and 8 bit, so it sounds like a demo;
+the object keys end in `.mp3` while the bodies are WAV (the `Content-Type` the
+stream proxy returns is what browsers use). When licensed media arrives, upload
+real files under the same keys, then add HLS with hls.js if adaptive streaming
+is ever wanted.

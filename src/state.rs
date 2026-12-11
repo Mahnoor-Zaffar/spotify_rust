@@ -68,31 +68,39 @@ impl AppState {
     }
 }
 
-/// Uploads a placeholder tone for every seeded track that has no object yet, so
-/// playback works straight after `docker compose up -d`. Failures only warn:
-/// browsing and auth do not depend on RustFS.
+/// Uploads generated audio for every seeded track that has none, so playback
+/// works straight after `docker compose up -d`. Each object lasts the track's
+/// announced duration; a size mismatch (the old 20s tones) regenerates it.
+/// Failures only warn: browsing and auth do not depend on RustFS.
 async fn seed_audio(db: &PgPool, storage: &Storage) {
     if let Err(e) = storage.ensure_bucket().await {
         leptos::logging::warn!("RustFS unavailable ({e}); audio seeding skipped.");
         return;
     }
 
-    let keys: Vec<(String,)> = match sqlx::query_as("select audio_key from tracks order by id")
-        .fetch_all(db)
-        .await
-    {
-        Ok(keys) => keys,
-        Err(e) => return leptos::logging::warn!("audio seed query failed: {e}"),
-    };
+    let tracks: Vec<(String, i32)> =
+        match sqlx::query_as("select audio_key, duration_ms from tracks order by id")
+            .fetch_all(db)
+            .await
+        {
+            Ok(tracks) => tracks,
+            Err(e) => return leptos::logging::warn!("audio seed query failed: {e}"),
+        };
 
     let mut uploaded = 0;
-    for (index, (key,)) in keys.iter().enumerate() {
-        if storage.head(key).await.is_ok() {
-            continue;
+    for (key, duration_ms) in &tracks {
+        let expected = 44 + 8_000u64 * (*duration_ms).max(1) as u64 / 1000;
+        if let Ok(head) = storage.head(key).await {
+            if head.len == expected {
+                continue;
+            }
         }
-        let hz = 220.0 + (index % 12) as f64 * 20.0;
         if let Err(e) = storage
-            .put(key, crate::storage::tone_wav(20, hz), "audio/wav")
+            .put(
+                key,
+                crate::storage::track_wav(*duration_ms, seed_of(key)),
+                "audio/wav",
+            )
             .await
         {
             return leptos::logging::warn!("audio seed upload failed for {key}: {e}");
@@ -101,12 +109,19 @@ async fn seed_audio(db: &PgPool, storage: &Storage) {
     }
 
     if uploaded > 0 {
-        leptos::logging::log!("seeded {uploaded} placeholder audio objects");
+        leptos::logging::log!("seeded {uploaded} generated audio objects");
     }
 }
 
+/// Stable per-track pitch: the same key always produces the same melody.
+fn seed_of(key: &str) -> u64 {
+    key.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+        (hash ^ byte as u64).wrapping_mul(0x100_0000_01b3)
+    })
+}
+
 /// Fills lyrics for any track that has none. The text is generated, not
-/// licensed: this catalog's audio is a tone, its lyrics are a stanza.
+/// licensed, like the audio.
 async fn seed_lyrics(db: &PgPool) {
     let rows: Vec<(Uuid, String, String)> = match sqlx::query_as(
         "select t.id, t.title, ar.name
