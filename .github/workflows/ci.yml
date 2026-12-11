@@ -8,6 +8,28 @@ on:
 jobs:
   check:
     runs-on: ubuntu-latest
+    # Integration tests skip when DATABASE_URL is unset; CI provides Postgres
+    # and RustFS so login-cookie and Range-streaming tests actually run.
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: spotify
+          POSTGRES_PASSWORD: spotify
+          POSTGRES_DB: spotify
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U spotify"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://spotify:spotify@localhost:5433/spotify
+      S3_ENDPOINT: http://127.0.0.1:9000
+      S3_ACCESS_KEY: rustfsadmin
+      S3_SECRET_KEY: rustfsadmin
+      S3_BUCKET: audio
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -15,6 +37,23 @@ jobs:
           targets: wasm32-unknown-unknown
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+      # Same image as docker-compose, so tests hit the product's own storage.
+      - name: Start RustFS
+        run: |
+          # The image runs as 10001, like docker-compose's volume helper.
+          mkdir -p /tmp/rustfs-data
+          sudo chown -R 10001:10001 /tmp/rustfs-data
+          docker run -d --name rustfs -p 9000:9000 -v /tmp/rustfs-data:/data \
+            -e RUSTFS_VOLUMES=/data \
+            -e RUSTFS_ADDRESS=0.0.0.0:9000 \
+            -e RUSTFS_ACCESS_KEY=rustfsadmin \
+            -e RUSTFS_SECRET_KEY=rustfsadmin \
+            rustfs/rustfs:latest
+          for _ in $(seq 1 60); do
+            curl -fsS http://127.0.0.1:9000/health/ready && exit 0
+            sleep 1
+          done
+          exit 1
       - run: cargo fmt --all --check
       - run: cargo clippy --features ssr -- -D warnings
       - run: cargo test --features ssr

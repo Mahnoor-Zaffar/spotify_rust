@@ -331,3 +331,31 @@ not a test-only tweak.
 Known limit: server functions, SQL and auth cookies are still untested. When that
 matters, add a CI Postgres service and drive `login` -> cookie -> `session_user`
 through the same router.
+
+## D-027 — CI runs Postgres and RustFS for the router tests
+accepted · 2026-12-12
+D-026 left server functions, auth cookies and Range streaming untested. Those
+need real SQL and real object storage, so the CI job now starts a
+`postgres:17-alpine` service (host 5433, same as compose) and a `rustfs/rustfs`
+container on 9000 with the compose credentials, and exports `DATABASE_URL` plus
+the `S3_*` variables. `AppState::for_integration` connects, runs migrations and
+returns `None` when `DATABASE_URL` is unset, so `cargo test` on a laptop without
+the stack skips those two tests instead of failing; CI cannot skip because the
+job sets the variable and the RustFS step waits on `/health/ready`.
+
+The tests call server functions the way the browser does: `crate::api::Login::PATH`
+(`ServerFn::PATH`, which includes the per-build hash) with a url-encoded body.
+`login` returns `Set-Cookie: session=…`; passing that cookie to
+`SessionUser::PATH` returns the same account, and no cookie returns `null`.
+Streaming inserts one track row pointing at an uploaded 1 s WAV, then checks
+`206` + `Content-Range: bytes 100-199/<len>`, the exact 100 body bytes, the full
+`200` body, and `404` for an unknown id. Both tests delete their rows afterwards.
+
+Rejected: asserting `502`/`404` for streaming without storage — it would have
+tested the failure path and missed the Range logic, which is the part that can
+silently corrupt seeking. Rejected: seeding the full catalog in CI — `AppState::init`
+would upload 52 WAVs (~95 MB) for a test that needs one object.
+
+Known limits: the tests share one database and assume the seeded catalog exists
+(migration 0002), so they are not isolated from each other beyond unique ids; the
+uploaded objects are left behind in the bucket (ephemeral in CI, ~8 KB locally).

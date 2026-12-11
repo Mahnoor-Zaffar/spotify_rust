@@ -62,7 +62,7 @@ docker compose up -d                      # Postgres, RustFS
 docker compose --profile full up -d --build  # also the app, in a container
 cargo leptos watch                        # dev server on 127.0.0.1:3000
 cargo leptos serve --release              # build + serve release
-cargo test --features ssr
+cargo test --features ssr   # SQL/S3 tests skip unless DATABASE_URL is set
 cargo fmt --all --check
 cargo clippy --features ssr -- -D warnings
 
@@ -83,4 +83,4 @@ This repo's memory lives in `docs/`, not in chat history. Update it in the same 
 
 ## Current state
 
-M7 done (2026-12-08): lyrics panel, keyboard shortcuts, PWA manifest + service worker, `/docs` + `/api/openapi.json`, placeholder lyrics and a demo seed at startup, rewritten README. 16 tests (11 unit + 5 router). The seven-milestone roadmap is complete; next is whatever the README's "what you can do" list does not yet cover.
+M7 done (2026-12-08): lyrics panel, keyboard shortcuts, PWA manifest + service worker, `/docs` + `/api/openapi.json`, placeholder lyrics and a demo seed at startup, rewritten README. 18 tests (11 unit + 5 router + 2 SQL/S3). The seven-milestone roadmap is complete; next is whatever the README's "what you can do" list does not yet cover.

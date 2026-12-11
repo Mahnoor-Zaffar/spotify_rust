@@ -38,6 +38,24 @@ impl AppState {
             storage: Storage::connect().await,
         }
     }
+
+    /// Router tests that need SQL and S3. `None` when `DATABASE_URL` is unset,
+    /// so a plain `cargo test` skips them instead of failing. CI sets it.
+    pub(crate) async fn for_integration(leptos_options: LeptosOptions) -> Option<Self> {
+        let url = std::env::var("DATABASE_URL").ok()?;
+        let db = PgPoolOptions::new()
+            .max_connections(5)
+            .connect(&url)
+            .await
+            .ok()?;
+        sqlx::migrate!("./migrations").run(&db).await.ok()?;
+        Some(Self {
+            leptos_options,
+            db,
+            jwt_secret: b"test-only-secret".to_vec().into(),
+            storage: Storage::connect().await,
+        })
+    }
 }
 
 impl AppState {

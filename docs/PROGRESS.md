@@ -24,6 +24,8 @@ Post-M7: the app now has a Dockerfile, so `docker compose --profile full up -d -
 
 Newest first. One line per meaningful change, naming the files or decision touched.
 
+- 2026-12-12 — Integration tests: CI now starts Postgres 17 and RustFS and exports `DATABASE_URL`/`S3_*`; `AppState::for_integration` skips when `DATABASE_URL` is unset. Two tests drive real server functions through the router (`Login::PATH` sets the session cookie, `SessionUser::PATH` reads it, no cookie returns `null`, wrong password rejected) and Range streaming (uploaded 1 s WAV, `206` + exact `Content-Range` and body bytes, full `200`, unknown id `404`). 18 tests total; all seven router tests pass locally against native Postgres + RustFS. See D-027.
+
 - 2026-12-11 — Router tests: router assembly moved from `main` to `src/server.rs` so tests and the binary share it; five `tower::oneshot` cases cover `/health`, `/api/openapi.json`, `/docs`, `/api/cover/{id}` (valid + rejected) and `/api/stream/nope` (400), using `AppState::for_tests` with a lazy pool so CI needs no Postgres or RustFS. Found and fixed `/api/openapi.json` being served as `text/plain`. 16 tests total. See D-026.
 
 - 2026-12-11 — Generated cover art: `src/cover.rs` serves deterministic 300×300 SVGs at `GET /api/cover/{id}` (id validated, `image/svg+xml`, immutable cache, 11th unit test); browse/search album rows, the album and artist headers, saved albums, followed artists and the player bar now show them, which required `Track::album_id` in `models.rs` and all seven track queries. Verified desktop and 390px screenshots; the saved-album row needed `.row:has(.cover)` grid rules because the phone `.row:has(.track-meta)` column rule was squeezing the cover to zero. See D-025.
